@@ -45,6 +45,7 @@ maintained and developed.
 @end itemize
 
 All proposed code changes should be submitted for review to
+@url{https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls, Forgejo} or
 @url{mailto:ffmpeg-devel@@ffmpeg.org, the development mailing list}, as
 described in more detail in the @ref{Submitting patches} chapter. The code
 should comply with the @ref{Development Policy} and follow the @ref{Coding Rules}.
@@ -70,9 +71,6 @@ variable-length arrays;
 
 @item
 complex numbers;
-
-@item
-mixed statements and declarations.
 @end itemize
 
 @subsection SIMD/DSP
@@ -179,18 +177,17 @@ int fields = ilace ? 2 : 1;
 @end example
 
 @item
-No braces around single-line blocks:
+Don't wrap single-line blocks in braces. Use braces only if there is an accompanying else statement. This keeps future code changes easier to keep track of.
 
 @example c, good
 // Good
-if (bits_pixel == 24)
+if (bits_pixel == 24) @{
     avctx->pix_fmt = AV_PIX_FMT_BGR24;
-else if (bits_pixel == 8)
+@} else if (bits_pixel == 8) @{
     avctx->pix_fmt = AV_PIX_FMT_GRAY8;
-else @{
-    av_log(avctx, AV_LOG_ERROR, "Invalid pixel format.\n");
+@} else
     return AVERROR_INVALIDDATA;
-@}
+
 @end example
 
 @item
@@ -226,6 +223,25 @@ AVStream *stream;
 @example c, bad
 // Bad style
 AVStream* stream;
+@end example
+
+@item
+When sensible, prefer a narrow variable scope, especially in for loops:
+
+@example c, good
+// Good
+for (unsigned i = 0; i < submix->nb_elements; i++) @{
+    // Do something...
+@}
+@end example
+
+@example c, bad
+// Bad style
+unsigned i;
+//...
+for (i = 0; i < submix->nb_elements; i++) @{
+    // Do something...
+@}
 @end example
 
 @end itemize
@@ -370,6 +386,9 @@ symbols. If in doubt, just avoid names starting with @code{_} altogether.
 @item
 Casts should be used only when necessary. Unneeded parentheses
 should also be avoided if they don't make the code easier to understand.
+@item
+Where applicable, SI units shall be used. For example timeouts should use seconds as the fundamental unit not micro seconds.
+That means a bare value like @samp{1.0} must mean 1 second, @samp{50m} means 50 milliseconds. For weight, gram shall be used.
 @end itemize
 
 @anchor{Development Policy}
@@ -471,13 +490,18 @@ ask/discuss it on the developer mailing list.
 
 @subheading Cosmetic changes should be kept in separate patches.
 We refuse source indentation and other cosmetic changes if they are mixed
-with functional changes, such commits will be rejected and removed. Every
+with functional changes, such commits will be rejected and removed. However,
+indentation changes that can be ignored by @code{git diff --ignore-all-space}
+(e.g. changes in whitespace amount, leading/trailing spaces) may be mixed with
+functional changes, since reviewers can use @code{git diff -w} or
+@code{git log -p --ignore-all-space} to review only the functional parts of
+the change. Forgejo's pull request interface also provides a
+``Hide whitespace changes'' option for this purpose. Every
 developer has his own indentation style, you should not change it. Of course
 if you (re)write something, you can use your own style, even though we would
 prefer if the indentation throughout FFmpeg was consistent (Many projects
 force a given indentation style - we do not.). If you really need to make
-indentation changes (try to avoid this), separate them strictly from real
-changes.
+non-whitespace cosmetic changes, separate them strictly from real changes.
 
 NOTE: If you had to put if()@{ .. @} over a large (> 5 lines) chunk of code,
 then either do NOT change the indentation of the inner part within (do not
@@ -550,7 +574,7 @@ FFmpeg also has a defined scope - your new API must fit within it.
 
 @subsubheading Replacing existing APIs
 If your new API is replacing an existing one, it should be strictly superior to
-it, so that the advantages of using the new API outweight the cost to the
+it, so that the advantages of using the new API outweigh the cost to the
 callers of changing their code. After adding the new API you should then
 deprecate the old one and schedule it for removal, as described in
 @ref{Removing interfaces}.
@@ -600,7 +624,7 @@ change in @file{doc/APIchanges}.
 Backward-incompatible API or ABI changes require incrementing (bumping) the
 major version number, as described in @ref{Major version bumps}. Major
 bumps are significant events that happen on a schedule - so if your change
-strictly requires one you should add it under @code{#if} preprocesor guards that
+strictly requires one you should add it under @code{#if} preprocessor guards that
 disable it until the next major bump happens.
 
 New APIs that can be added without breaking API or ABI compatibility require
@@ -726,7 +750,8 @@ and has no lrint()')
 Also please if you send several patches, send each patch as a separate mail,
 do not attach several unrelated patches to the same mail.
 
-Patches should be posted to the
+Patches should be posted to
+@uref{https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls, Forgejo} or the
 @uref{https://lists.ffmpeg.org/mailman/listinfo/ffmpeg-devel, ffmpeg-devel}
 mailing list. Use @code{git send-email} when possible since it will properly
 send patches without requiring extra care. If you cannot, then send patches
@@ -921,7 +946,7 @@ improves readability.
 Consider adding a regression test for your code. All new modules
 should be covered by tests. That includes demuxers, muxers, decoders, encoders
 filters, bitstream filters, parsers. If its not possible to do that, add
-an explanation why to your patchset, its ok to not test if theres a reason.
+an explanation why to your patchset, its ok to not test if there's a reason.
 
 @item
 If you added NASM code please check that things still work with --disable-x86asm.

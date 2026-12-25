@@ -41,6 +41,7 @@
 #include "demux.h"
 #include "mux.h"
 #include "internal.h"
+#include "url.h"
 
 void ff_free_stream(AVStream **pst)
 {
@@ -50,14 +51,6 @@ void ff_free_stream(AVStream **pst)
     if (!st)
         return;
 
-#if FF_API_AVSTREAM_SIDE_DATA
-FF_DISABLE_DEPRECATION_WARNINGS
-    for (int i = 0; i < st->nb_side_data; i++)
-        av_freep(&st->side_data[i].data);
-    av_freep(&st->side_data);
-FF_ENABLE_DEPRECATION_WARNINGS
-#endif
-
     if (st->attached_pic.data)
         av_packet_unref(&st->attached_pic);
 
@@ -66,6 +59,8 @@ FF_ENABLE_DEPRECATION_WARNINGS
     av_bsf_free(&sti->bsfc);
     av_freep(&sti->index_entries);
     av_freep(&sti->probe_data.buf);
+
+    av_packet_free(&sti->parse_pkt);
 
     av_bsf_free(&sti->extract_extradata.bsf);
 
@@ -196,80 +191,9 @@ void avformat_free_context(AVFormatContext *s)
     if (s->iformat)
         ff_flush_packet_queue(s);
     av_freep(&s->url);
+    av_freep(&s->name);
     av_free(s);
 }
-
-#if FF_API_AVSTREAM_SIDE_DATA
-FF_DISABLE_DEPRECATION_WARNINGS
-uint8_t *av_stream_get_side_data(const AVStream *st,
-                                 enum AVPacketSideDataType type, size_t *size)
-{
-    for (int i = 0; i < st->nb_side_data; i++) {
-        if (st->side_data[i].type == type) {
-            if (size)
-                *size = st->side_data[i].size;
-            return st->side_data[i].data;
-        }
-    }
-    if (size)
-        *size = 0;
-    return NULL;
-}
-
-int av_stream_add_side_data(AVStream *st, enum AVPacketSideDataType type,
-                            uint8_t *data, size_t size)
-{
-    AVPacketSideData *sd, *tmp;
-
-    for (int i = 0; i < st->nb_side_data; i++) {
-        sd = &st->side_data[i];
-
-        if (sd->type == type) {
-            av_freep(&sd->data);
-            sd->data = data;
-            sd->size = size;
-            return 0;
-        }
-    }
-
-    if (st->nb_side_data + 1U > FFMIN(INT_MAX, SIZE_MAX / sizeof(*tmp)))
-        return AVERROR(ERANGE);
-
-    tmp = av_realloc_array(st->side_data, st->nb_side_data + 1, sizeof(*tmp));
-    if (!tmp) {
-        return AVERROR(ENOMEM);
-    }
-
-    st->side_data = tmp;
-    st->nb_side_data++;
-
-    sd = &st->side_data[st->nb_side_data - 1];
-    sd->type = type;
-    sd->data = data;
-    sd->size = size;
-
-    return 0;
-}
-
-uint8_t *av_stream_new_side_data(AVStream *st, enum AVPacketSideDataType type,
-                                 size_t size)
-{
-    int ret;
-    uint8_t *data = av_malloc(size);
-
-    if (!data)
-        return NULL;
-
-    ret = av_stream_add_side_data(st, type, data, size);
-    if (ret < 0) {
-        av_freep(&data);
-        return NULL;
-    }
-
-    return data;
-}
-FF_ENABLE_DEPRECATION_WARNINGS
-#endif
 
 /**
  * Copy all stream parameters from source to destination stream, with the
@@ -375,14 +299,14 @@ AVProgram *av_new_program(AVFormatContext *ac, int id)
     return program;
 }
 
-void av_program_add_stream_index(AVFormatContext *ac, int progid, unsigned idx)
+int av_program_add_stream_index2(AVFormatContext *ac, int progid, unsigned idx)
 {
     AVProgram *program = NULL;
     void *tmp;
 
     if (idx >= ac->nb_streams) {
-        av_log(ac, AV_LOG_ERROR, "stream index %d is not valid\n", idx);
-        return;
+        av_log(ac, AV_LOG_ERROR, "stream index %d is greater than stream count %d\n", idx, ac->nb_streams);
+        return AVERROR(EINVAL);
     }
 
     for (unsigned i = 0; i < ac->nb_programs; i++) {
@@ -391,15 +315,129 @@ void av_program_add_stream_index(AVFormatContext *ac, int progid, unsigned idx)
         program = ac->programs[i];
         for (unsigned j = 0; j < program->nb_stream_indexes; j++)
             if (program->stream_index[j] == idx)
-                return;
+                return 0;
 
         tmp = av_realloc_array(program->stream_index, program->nb_stream_indexes+1, sizeof(unsigned int));
         if (!tmp)
-            return;
+            return AVERROR(ENOMEM);
         program->stream_index = tmp;
         program->stream_index[program->nb_stream_indexes++] = idx;
-        return;
+        return 0;
     }
+
+    av_log(ac, AV_LOG_ERROR, "no program with id %d found\n", progid);
+    return AVERROR(EINVAL);
+}
+
+void av_program_add_stream_index(AVFormatContext *ac, int progid, unsigned idx)
+{
+    av_program_add_stream_index2(ac, progid, idx);
+    return;
+}
+
+int av_program_copy(AVFormatContext *dst, const AVFormatContext *src, int progid, int flags)
+{
+    const AVProgram *src_prog = NULL;
+    AVProgram *dst_prog = NULL;
+    int ret, idx = -1, match = -1;
+    int overwrite = flags & AVFMT_PROGCOPY_OVERWRITE;
+
+    if ((flags & AVFMT_PROGCOPY_MATCH_BY_ID) && (flags & AVFMT_PROGCOPY_MATCH_BY_INDEX))
+        return AVERROR(EINVAL);
+    else if (flags & AVFMT_PROGCOPY_MATCH_BY_ID)
+        match = 0;
+    else if (flags & AVFMT_PROGCOPY_MATCH_BY_INDEX)
+        match = 1;
+
+    for (unsigned i = 0; i < src->nb_programs; i++) {
+        if (src->programs[i]->id == progid) {
+            if (src_prog) {
+                av_log(dst, AV_LOG_ERROR, "multiple programs found in source with same id 0x%04x. Not copying.\n", progid);
+                return AVERROR(EINVAL);
+            } else {
+                src_prog = src->programs[i];
+            }
+        }
+    }
+
+    if (!src_prog) {
+        av_log(dst, AV_LOG_ERROR, "source program not found: id=0x%04x\n", progid);
+        return AVERROR(EINVAL);
+    }
+
+    for (unsigned i = 0; i < dst->nb_programs; i++) {
+        if (dst->programs[i]->id == progid) {
+            if (idx > -1) {
+                av_log(dst, AV_LOG_ERROR, "multiple programs found in target with same id 0x%04x. Not copying.\n", progid);
+                return AVERROR(EINVAL);
+            } else {
+                idx = i;
+            }
+        }
+    }
+
+    if (idx >= 0 && !overwrite)
+        return AVERROR(EEXIST);
+
+    av_log(dst, AV_LOG_TRACE, "%s program: id=0x%04x\n", idx >= 0 ? "overwriting" : "copying", progid);
+
+    if (idx >= 0) {
+        dst_prog = dst->programs[idx];
+        av_dict_free(&dst_prog->metadata);
+        av_freep(&dst_prog->stream_index);
+        dst_prog->nb_stream_indexes = 0;
+    } else {
+        dst_prog = av_new_program(dst, progid);
+        if (!dst_prog)
+            return AVERROR(ENOMEM);
+    }
+
+    /* public fields */
+    dst_prog->id          = src_prog->id;
+    dst_prog->flags       = src_prog->flags;
+    dst_prog->discard     = src_prog->discard;
+    dst_prog->program_num = src_prog->program_num;
+    dst_prog->pmt_pid     = src_prog->pmt_pid;
+    dst_prog->pcr_pid     = src_prog->pcr_pid;
+    dst_prog->pmt_version = src_prog->pmt_version;
+
+    if (match == -1 && src->nb_streams) {
+        match = 0;
+        for (unsigned i = 0; i < src->nb_streams && !match; i++) {
+            int src_id = src->streams[i]->id;
+            if (!src_id) {
+                match = 1;
+                break;
+            }
+            for (unsigned j=i+1; j < src->nb_streams; j++) {
+                int sib_id = src->streams[j]->id;
+                if (src_id == sib_id) {
+                    match = 1;
+                    break;
+                }
+            }
+        }
+    }
+
+    for (unsigned i = 0; i < dst->nb_streams; i++) {
+        int dst_val = match ? i : dst->streams[i]->id;
+
+        for (unsigned j = 0; j < src_prog->nb_stream_indexes; j++) {
+            int src_val = match ? src_prog->stream_index[j] : src->streams[src_prog->stream_index[j]]->id;
+
+            if (dst_val == src_val) {
+                ret = av_program_add_stream_index2(dst, dst_prog->id, i);
+                if (ret < 0)
+                    return ret;
+            }
+        }
+    }
+
+    ret = av_dict_copy(&dst_prog->metadata, src_prog->metadata, 0);
+    if (ret < 0)
+        return ret;
+
+    return 0;
 }
 
 AVProgram *av_find_program_from_stream(AVFormatContext *ic, AVProgram *last, int s)
@@ -797,11 +835,6 @@ int avformat_transfer_internal_stream_timing_info(const AVOutputFormat *ofmt,
                                                    : (ist->codecpar->codec_type == AVMEDIA_TYPE_AUDIO ? (AVRational){0, 1}
                                                                                                       : ist->time_base);
     AVRational enc_tb = ist->time_base;
-#if FF_API_TICKS_PER_FRAME
-FF_DISABLE_DEPRECATION_WARNINGS
-    int ticks_per_frame = dec_ctx ? dec_ctx->ticks_per_frame : 1;
-FF_ENABLE_DEPRECATION_WARNINGS
-#endif
 
     /*
      * Avi is a special case here because it supports variable fps but
@@ -827,9 +860,6 @@ FF_ENABLE_DEPRECATION_WARNINGS
                        (dec_ctx_framerate.num || ist->codecpar->codec_type == AVMEDIA_TYPE_AUDIO))) {
             enc_tb = dec_ctx_tb;
             enc_tb.den *= 2;
-#if FF_API_TICKS_PER_FRAME
-            enc_tb.num *= ticks_per_frame;
-#endif
         }
     } else if (!(ofmt->flags & AVFMT_VARIABLE_FPS)
                && !av_match_name(ofmt->name, "mov,mp4,3gp,3g2,psp,ipod,ismv,f4v")) {
@@ -839,9 +869,6 @@ FF_ENABLE_DEPRECATION_WARNINGS
             || (copy_tb == AVFMT_TBCF_DECODER &&
                 (dec_ctx_framerate.num || ist->codecpar->codec_type == AVMEDIA_TYPE_AUDIO))) {
             enc_tb = dec_ctx_tb;
-#if FF_API_TICKS_PER_FRAME
-            enc_tb.num *= ticks_per_frame;
-#endif
         }
     }
 
@@ -955,6 +982,37 @@ void ff_format_set_url(AVFormatContext *s, char *url)
     av_freep(&s->url);
     s->url = url;
 }
+
+int ff_format_check_set_url(AVFormatContext *s, const char *url)
+{
+    URLComponents uc;
+    av_assert0(url);
+    char proto[64];
+
+    int ret = ff_url_decompose(&uc, url, NULL);
+    if (ret < 0)
+        return ret;
+    av_strlcpy(proto, uc.scheme, FFMIN(sizeof(proto), uc.url_component_end_scheme - uc.scheme));
+
+    if (s->protocol_whitelist && av_match_list(proto, s->protocol_whitelist, ',') <= 0) {
+        av_log(s, AV_LOG_ERROR, "Protocol '%s' not on whitelist '%s'!\n", proto, s->protocol_whitelist);
+        return AVERROR(EINVAL);
+    }
+
+    if (s->protocol_blacklist && av_match_list(proto, s->protocol_blacklist, ',') > 0) {
+        av_log(s, AV_LOG_ERROR, "Protocol '%s' on blacklist '%s'!\n", proto, s->protocol_blacklist);
+        return AVERROR(EINVAL);
+    }
+
+    char *urldup = av_strdup(url);
+    if (!urldup)
+        return AVERROR(ENOMEM);
+
+    av_freep(&s->url);
+    s->url = urldup;
+    return 0;
+}
+
 
 int ff_format_io_close(AVFormatContext *s, AVIOContext **pb)
 {

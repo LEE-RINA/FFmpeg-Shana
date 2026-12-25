@@ -57,6 +57,7 @@ typedef struct MpegTSSection {
     int discontinuity;
     void (*write_packet)(struct MpegTSSection *s, const uint8_t *packet);
     void *opaque;
+    int remaining;
 } MpegTSSection;
 
 typedef struct MpegTSService {
@@ -169,7 +170,7 @@ static void mpegts_write_section(MpegTSSection *s, uint8_t *buf, int len)
             b |= 0x40;
         *q++  = b;
         *q++  = s->pid;
-        s->cc = s->cc + 1 & 0xf;
+        s->cc = (s->cc + 1) & 0xf;
         *q++  = 0x10 | s->cc;
         if (s->discontinuity) {
             q[-1] |= 0x20;
@@ -618,7 +619,7 @@ static int mpegts_write_pmt(AVFormatContext *s, MpegTSService *service)
 
                 put_registration_descriptor(&q, MKTAG('O', 'p', 'u', 's'));
 
-                *q++ = EXTENSION_DESCRIPTOR; /* DVB extension descriptor */
+                *q++ = DVB_EXTENSION_DESCRIPTOR;
                 *q++ = 2;
                 *q++ = 0x80;
 
@@ -1018,6 +1019,10 @@ static MpegTSService *mpegts_add_service(AVFormatContext *s, int sid,
         av_log(s, AV_LOG_ERROR, "Too long service or provider name\n");
         goto fail;
     }
+    ts->sdt.remaining -= 10 + service->provider_name[0] + service->name[0];
+    if (ts->sdt.remaining < 0)
+        goto fail;
+
     if (av_dynarray_add_nofree(&ts->services, &ts->nb_services, service) < 0)
         goto fail;
 
@@ -1127,6 +1132,8 @@ static int mpegts_init(AVFormatContext *s)
 
     // round up to a whole number of TS packets
     ts->pes_payload_size = (ts->pes_payload_size + 14 + 183) / 184 * 184 - 14;
+
+    ts->sdt.remaining    = SECTION_LENGTH - 3;
 
     if (!s->nb_programs) {
         /* allocate a single DVB service */
@@ -1576,7 +1583,7 @@ static void mpegts_write_pes(AVFormatContext *s, AVStream *st,
             val |= 0x40;
         *q++      = val;
         *q++      = ts_st->pid;
-        ts_st->cc = ts_st->cc + 1 & 0xf;
+        ts_st->cc = (ts_st->cc + 1) & 0xf;
         *q++      = 0x10 | ts_st->cc; // payload indicator + CC
         if (ts_st->discontinuity) {
             set_af_flag(buf, 0x80);
@@ -1871,15 +1878,13 @@ static int mpegts_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     const int64_t max_audio_delay = av_rescale(s->max_delay, 90000, AV_TIME_BASE) / 2;
     int64_t dts = pkt->dts, pts = pkt->pts;
     int opus_samples = 0;
-    size_t side_data_size;
-    uint8_t *side_data = NULL;
     int stream_id = -1;
 
-    side_data = av_packet_get_side_data(pkt,
-                                        AV_PKT_DATA_MPEGTS_STREAM_ID,
-                                        &side_data_size);
-    if (side_data)
-        stream_id = side_data[0];
+    uint8_t *stream_id_p = av_packet_get_side_data(pkt,
+                                                   AV_PKT_DATA_MPEGTS_STREAM_ID,
+                                                   NULL);
+    if (stream_id_p)
+        stream_id = stream_id_p[0];
 
     if (!ts->first_dts_checked && dts != AV_NOPTS_VALUE) {
         ts->first_pcr += dts * SYSTEM_CLOCK_FREQUENCY_DIVISOR;
@@ -2413,11 +2418,7 @@ const FFOutputFormat ff_mpegts_muxer = {
     .write_trailer  = mpegts_write_end,
     .deinit         = mpegts_deinit,
     .check_bitstream = mpegts_check_bitstream,
-#if FF_API_ALLOW_FLUSH
-    .p.flags        = AVFMT_ALLOW_FLUSH | AVFMT_VARIABLE_FPS | AVFMT_NODIMENSIONS,
-#else
     .p.flags         = AVFMT_VARIABLE_FPS | AVFMT_NODIMENSIONS,
-#endif
     .flags_internal  = FF_OFMT_FLAG_ALLOW_FLUSH,
     .p.priv_class   = &mpegts_muxer_class,
 };

@@ -451,6 +451,7 @@ static int sga_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         if (ret < 0)
             return ret;
         bytestream2_init(gb, s->uncompressed, ret + s->metadata_size);
+        av_fallthrough;
     case 0xE7:
     case 0xC1:
         s->tiledata_size = s->nb_tiles * 32;
@@ -501,11 +502,6 @@ static int sga_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     }
 
     memcpy(frame->data[1], s->pal, AVPALETTE_SIZE);
-#if FF_API_PALETTE_HAS_CHANGED
-FF_DISABLE_DEPRECATION_WARNINGS
-    frame->palette_has_changed = 1;
-FF_ENABLE_DEPRECATION_WARNINGS
-#endif
     frame->pict_type = AV_PICTURE_TYPE_I;
     frame->flags |= AV_FRAME_FLAG_KEY;
 

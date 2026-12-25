@@ -43,15 +43,14 @@
 #include "libavutil/cpu.h"
 #include "libavutil/csp.h"
 #include "libavutil/emms.h"
-#include "libavutil/hdr_dynamic_metadata.h"
 #include "libavutil/imgutils.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/libm.h"
-#include "libavutil/mastering_display_metadata.h"
 #include "libavutil/mathematics.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
+#include "libavutil/refstruct.h"
 #include "libavutil/slicethread.h"
 #include "libavutil/thread.h"
 #include "libavutil/aarch64/cpu.h"
@@ -63,237 +62,11 @@
 #include "rgb2rgb.h"
 #include "swscale.h"
 #include "swscale_internal.h"
-#include "utils.h"
 #include "graph.h"
 
-typedef struct FormatEntry {
-    uint8_t is_supported_in         :1;
-    uint8_t is_supported_out        :1;
-    uint8_t is_supported_endianness :1;
-} FormatEntry;
-
-static const FormatEntry format_entries[] = {
-    [AV_PIX_FMT_YUV420P]     = { 1, 1 },
-    [AV_PIX_FMT_YUYV422]     = { 1, 1 },
-    [AV_PIX_FMT_RGB24]       = { 1, 1 },
-    [AV_PIX_FMT_BGR24]       = { 1, 1 },
-    [AV_PIX_FMT_YUV422P]     = { 1, 1 },
-    [AV_PIX_FMT_YUV444P]     = { 1, 1 },
-    [AV_PIX_FMT_YUV410P]     = { 1, 1 },
-    [AV_PIX_FMT_YUV411P]     = { 1, 1 },
-    [AV_PIX_FMT_GRAY8]       = { 1, 1 },
-    [AV_PIX_FMT_MONOWHITE]   = { 1, 1 },
-    [AV_PIX_FMT_MONOBLACK]   = { 1, 1 },
-    [AV_PIX_FMT_PAL8]        = { 1, 0 },
-    [AV_PIX_FMT_YUVJ420P]    = { 1, 1 },
-    [AV_PIX_FMT_YUVJ411P]    = { 1, 1 },
-    [AV_PIX_FMT_YUVJ422P]    = { 1, 1 },
-    [AV_PIX_FMT_YUVJ444P]    = { 1, 1 },
-    [AV_PIX_FMT_YVYU422]     = { 1, 1 },
-    [AV_PIX_FMT_UYVY422]     = { 1, 1 },
-    [AV_PIX_FMT_UYYVYY411]   = { 0, 0 },
-    [AV_PIX_FMT_BGR8]        = { 1, 1 },
-    [AV_PIX_FMT_BGR4]        = { 0, 1 },
-    [AV_PIX_FMT_BGR4_BYTE]   = { 1, 1 },
-    [AV_PIX_FMT_RGB8]        = { 1, 1 },
-    [AV_PIX_FMT_RGB4]        = { 0, 1 },
-    [AV_PIX_FMT_RGB4_BYTE]   = { 1, 1 },
-    [AV_PIX_FMT_NV12]        = { 1, 1 },
-    [AV_PIX_FMT_NV21]        = { 1, 1 },
-    [AV_PIX_FMT_ARGB]        = { 1, 1 },
-    [AV_PIX_FMT_RGBA]        = { 1, 1 },
-    [AV_PIX_FMT_ABGR]        = { 1, 1 },
-    [AV_PIX_FMT_BGRA]        = { 1, 1 },
-    [AV_PIX_FMT_0RGB]        = { 1, 1 },
-    [AV_PIX_FMT_RGB0]        = { 1, 1 },
-    [AV_PIX_FMT_0BGR]        = { 1, 1 },
-    [AV_PIX_FMT_BGR0]        = { 1, 1 },
-    [AV_PIX_FMT_GRAY9BE]     = { 1, 1 },
-    [AV_PIX_FMT_GRAY9LE]     = { 1, 1 },
-    [AV_PIX_FMT_GRAY10BE]    = { 1, 1 },
-    [AV_PIX_FMT_GRAY10LE]    = { 1, 1 },
-    [AV_PIX_FMT_GRAY12BE]    = { 1, 1 },
-    [AV_PIX_FMT_GRAY12LE]    = { 1, 1 },
-    [AV_PIX_FMT_GRAY14BE]    = { 1, 1 },
-    [AV_PIX_FMT_GRAY14LE]    = { 1, 1 },
-    [AV_PIX_FMT_GRAY16BE]    = { 1, 1 },
-    [AV_PIX_FMT_GRAY16LE]    = { 1, 1 },
-    [AV_PIX_FMT_YUV440P]     = { 1, 1 },
-    [AV_PIX_FMT_YUVJ440P]    = { 1, 1 },
-    [AV_PIX_FMT_YUV440P10LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV440P10BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV440P12LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV440P12BE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA420P]    = { 1, 1 },
-    [AV_PIX_FMT_YUVA422P]    = { 1, 1 },
-    [AV_PIX_FMT_YUVA444P]    = { 1, 1 },
-    [AV_PIX_FMT_YUVA420P9BE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA420P9LE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA422P9BE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA422P9LE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA444P9BE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA444P9LE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA420P10BE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA420P10LE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA422P10BE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA422P10LE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA444P10BE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA444P10LE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA420P16BE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA420P16LE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA422P16BE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA422P16LE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA444P16BE]= { 1, 1 },
-    [AV_PIX_FMT_YUVA444P16LE]= { 1, 1 },
-    [AV_PIX_FMT_RGB48BE]     = { 1, 1 },
-    [AV_PIX_FMT_RGB48LE]     = { 1, 1 },
-    [AV_PIX_FMT_RGBA64BE]    = { 1, 1, 1 },
-    [AV_PIX_FMT_RGBA64LE]    = { 1, 1, 1 },
-    [AV_PIX_FMT_RGB565BE]    = { 1, 1 },
-    [AV_PIX_FMT_RGB565LE]    = { 1, 1 },
-    [AV_PIX_FMT_RGB555BE]    = { 1, 1 },
-    [AV_PIX_FMT_RGB555LE]    = { 1, 1 },
-    [AV_PIX_FMT_BGR565BE]    = { 1, 1 },
-    [AV_PIX_FMT_BGR565LE]    = { 1, 1 },
-    [AV_PIX_FMT_BGR555BE]    = { 1, 1 },
-    [AV_PIX_FMT_BGR555LE]    = { 1, 1 },
-    [AV_PIX_FMT_YUV420P16LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV420P16BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV422P16LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV422P16BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV444P16LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV444P16BE] = { 1, 1 },
-    [AV_PIX_FMT_RGB444LE]    = { 1, 1 },
-    [AV_PIX_FMT_RGB444BE]    = { 1, 1 },
-    [AV_PIX_FMT_BGR444LE]    = { 1, 1 },
-    [AV_PIX_FMT_BGR444BE]    = { 1, 1 },
-    [AV_PIX_FMT_YA8]         = { 1, 1 },
-    [AV_PIX_FMT_YA16BE]      = { 1, 1 },
-    [AV_PIX_FMT_YA16LE]      = { 1, 1 },
-    [AV_PIX_FMT_BGR48BE]     = { 1, 1 },
-    [AV_PIX_FMT_BGR48LE]     = { 1, 1 },
-    [AV_PIX_FMT_BGRA64BE]    = { 1, 1, 1 },
-    [AV_PIX_FMT_BGRA64LE]    = { 1, 1, 1 },
-    [AV_PIX_FMT_YUV420P9BE]  = { 1, 1 },
-    [AV_PIX_FMT_YUV420P9LE]  = { 1, 1 },
-    [AV_PIX_FMT_YUV420P10BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV420P10LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV420P12BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV420P12LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV420P14BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV420P14LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV422P9BE]  = { 1, 1 },
-    [AV_PIX_FMT_YUV422P9LE]  = { 1, 1 },
-    [AV_PIX_FMT_YUV422P10BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV422P10LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV422P12BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV422P12LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV422P14BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV422P14LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV444P9BE]  = { 1, 1 },
-    [AV_PIX_FMT_YUV444P9LE]  = { 1, 1 },
-    [AV_PIX_FMT_YUV444P10BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV444P10LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV444P12BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV444P12LE] = { 1, 1 },
-    [AV_PIX_FMT_YUV444P14BE] = { 1, 1 },
-    [AV_PIX_FMT_YUV444P14LE] = { 1, 1 },
-    [AV_PIX_FMT_GBRP]        = { 1, 1 },
-    [AV_PIX_FMT_GBRP9LE]     = { 1, 1 },
-    [AV_PIX_FMT_GBRP9BE]     = { 1, 1 },
-    [AV_PIX_FMT_GBRP10LE]    = { 1, 1 },
-    [AV_PIX_FMT_GBRP10BE]    = { 1, 1 },
-    [AV_PIX_FMT_GBRAP10LE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRAP10BE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRP12LE]    = { 1, 1 },
-    [AV_PIX_FMT_GBRP12BE]    = { 1, 1 },
-    [AV_PIX_FMT_GBRAP12LE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRAP12BE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRP14LE]    = { 1, 1 },
-    [AV_PIX_FMT_GBRP14BE]    = { 1, 1 },
-    [AV_PIX_FMT_GBRAP14LE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRAP14BE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRP16LE]    = { 1, 1 },
-    [AV_PIX_FMT_GBRP16BE]    = { 1, 1 },
-    [AV_PIX_FMT_GBRPF32LE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRPF32BE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRAPF32LE]  = { 1, 1 },
-    [AV_PIX_FMT_GBRAPF32BE]  = { 1, 1 },
-    [AV_PIX_FMT_GBRPF16LE]   = { 1, 0 },
-    [AV_PIX_FMT_GBRPF16BE]   = { 1, 0 },
-    [AV_PIX_FMT_GBRAPF16LE]  = { 1, 0 },
-    [AV_PIX_FMT_GBRAPF16BE]  = { 1, 0 },
-    [AV_PIX_FMT_GBRAP]       = { 1, 1 },
-    [AV_PIX_FMT_GBRAP16LE]   = { 1, 1 },
-    [AV_PIX_FMT_GBRAP16BE]   = { 1, 1 },
-    [AV_PIX_FMT_BAYER_BGGR8] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_RGGB8] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_GBRG8] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_GRBG8] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_BGGR16LE] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_BGGR16BE] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_RGGB16LE] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_RGGB16BE] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_GBRG16LE] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_GBRG16BE] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_GRBG16LE] = { 1, 0 },
-    [AV_PIX_FMT_BAYER_GRBG16BE] = { 1, 0 },
-    [AV_PIX_FMT_XYZ12BE]     = { 1, 1, 1 },
-    [AV_PIX_FMT_XYZ12LE]     = { 1, 1, 1 },
-    [AV_PIX_FMT_AYUV64LE]    = { 1, 1},
-    [AV_PIX_FMT_AYUV64BE]    = { 1, 1 },
-    [AV_PIX_FMT_P010LE]      = { 1, 1 },
-    [AV_PIX_FMT_P010BE]      = { 1, 1 },
-    [AV_PIX_FMT_P012LE]      = { 1, 1 },
-    [AV_PIX_FMT_P012BE]      = { 1, 1 },
-    [AV_PIX_FMT_P016LE]      = { 1, 1 },
-    [AV_PIX_FMT_P016BE]      = { 1, 1 },
-    [AV_PIX_FMT_GRAYF32LE]   = { 1, 1 },
-    [AV_PIX_FMT_GRAYF32BE]   = { 1, 1 },
-    [AV_PIX_FMT_GRAYF16LE]   = { 1, 0 },
-    [AV_PIX_FMT_GRAYF16BE]   = { 1, 0 },
-    [AV_PIX_FMT_YUVA422P12BE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA422P12LE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA444P12BE] = { 1, 1 },
-    [AV_PIX_FMT_YUVA444P12LE] = { 1, 1 },
-    [AV_PIX_FMT_NV24]        = { 1, 1 },
-    [AV_PIX_FMT_NV42]        = { 1, 1 },
-    [AV_PIX_FMT_Y210LE]      = { 1, 1 },
-    [AV_PIX_FMT_Y212LE]      = { 1, 1 },
-    [AV_PIX_FMT_Y216LE]      = { 1, 1 },
-    [AV_PIX_FMT_X2RGB10LE]   = { 1, 1 },
-    [AV_PIX_FMT_X2BGR10LE]   = { 1, 1 },
-    [AV_PIX_FMT_P210BE]      = { 1, 1 },
-    [AV_PIX_FMT_P210LE]      = { 1, 1 },
-    [AV_PIX_FMT_P212BE]      = { 1, 1 },
-    [AV_PIX_FMT_P212LE]      = { 1, 1 },
-    [AV_PIX_FMT_P410BE]      = { 1, 1 },
-    [AV_PIX_FMT_P410LE]      = { 1, 1 },
-    [AV_PIX_FMT_P412BE]      = { 1, 1 },
-    [AV_PIX_FMT_P412LE]      = { 1, 1 },
-    [AV_PIX_FMT_P216BE]      = { 1, 1 },
-    [AV_PIX_FMT_P216LE]      = { 1, 1 },
-    [AV_PIX_FMT_P416BE]      = { 1, 1 },
-    [AV_PIX_FMT_P416LE]      = { 1, 1 },
-    [AV_PIX_FMT_NV16]        = { 1, 1 },
-    [AV_PIX_FMT_VUYA]        = { 1, 1 },
-    [AV_PIX_FMT_VUYX]        = { 1, 1 },
-    [AV_PIX_FMT_RGBAF16BE]   = { 1, 0 },
-    [AV_PIX_FMT_RGBAF16LE]   = { 1, 0 },
-    [AV_PIX_FMT_RGBF16BE]    = { 1, 0 },
-    [AV_PIX_FMT_RGBF16LE]    = { 1, 0 },
-    [AV_PIX_FMT_RGBF32BE]    = { 1, 0 },
-    [AV_PIX_FMT_RGBF32LE]    = { 1, 0 },
-    [AV_PIX_FMT_XV30LE]      = { 1, 1 },
-    [AV_PIX_FMT_XV36LE]      = { 1, 1 },
-    [AV_PIX_FMT_XV36BE]      = { 1, 1 },
-    [AV_PIX_FMT_XV48LE]      = { 1, 1 },
-    [AV_PIX_FMT_XV48BE]      = { 1, 1 },
-    [AV_PIX_FMT_AYUV]        = { 1, 1 },
-    [AV_PIX_FMT_UYVA]        = { 1, 1 },
-    [AV_PIX_FMT_VYU444]      = { 1, 1 },
-    [AV_PIX_FMT_V30XLE]      = { 1, 1 },
-};
+#if CONFIG_VULKAN
+#include "vulkan/ops.h"
+#endif
 
 /**
  * Allocate and return an SwsContext without performing initialization.
@@ -314,10 +87,8 @@ static SwsContext *alloc_set_opts(int srcW, int srcH, enum AVPixelFormat srcForm
     sws->src_format = srcFormat;
     sws->dst_format = dstFormat;
 
-    if (param) {
-        sws->scaler_params[0] = param[0];
-        sws->scaler_params[1] = param[1];
-    }
+    for (int i = 0; param && i < SWS_NUM_SCALER_PARAMS; i++)
+        sws->scaler_params[i] = param[i];
 
     return sws;
 }
@@ -335,7 +106,8 @@ int ff_shuffle_filter_coefficients(SwsInternal *c, int *filterPos,
         if ((c->srcBpc == 8) && (c->dstBpc <= 14)) {
            int16_t *filterCopy = NULL;
            if (filterSize > 4) {
-               if (!FF_ALLOC_TYPED_ARRAY(filterCopy, dstW * filterSize))
+               filterCopy = av_malloc_array(dstW, filterSize * sizeof(*filterCopy));
+               if (!filterCopy)
                    return AVERROR(ENOMEM);
                memcpy(filterCopy, filter, dstW * filterSize * sizeof(int16_t));
            }
@@ -377,24 +149,6 @@ int ff_shuffle_filter_coefficients(SwsInternal *c, int *filterPos,
     }
 #endif
     return 0;
-}
-
-int sws_isSupportedInput(enum AVPixelFormat pix_fmt)
-{
-    return (unsigned)pix_fmt < FF_ARRAY_ELEMS(format_entries) ?
-           format_entries[pix_fmt].is_supported_in : 0;
-}
-
-int sws_isSupportedOutput(enum AVPixelFormat pix_fmt)
-{
-    return (unsigned)pix_fmt < FF_ARRAY_ELEMS(format_entries) ?
-           format_entries[pix_fmt].is_supported_out : 0;
-}
-
-int sws_isSupportedEndiannessConversion(enum AVPixelFormat pix_fmt)
-{
-    return (unsigned)pix_fmt < FF_ARRAY_ELEMS(format_entries) ?
-           format_entries[pix_fmt].is_supported_endianness : 0;
 }
 
 static double getSplineCoeff(double a, double b, double c, double d,
@@ -442,9 +196,9 @@ static const ScaleAlgorithm scale_algorithms[] = {
 static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
                               int *outFilterSize, int xInc, int srcW,
                               int dstW, int filterAlign, int one,
-                              int flags, int cpu_flags,
+                              int scaler, int flags, int cpu_flags,
                               SwsVector *srcFilter, SwsVector *dstFilter,
-                              double param[2], int srcPos, int dstPos)
+                              double param[SWS_NUM_SCALER_PARAMS], int srcPos, int dstPos)
 {
     int i;
     int filterSize;
@@ -471,7 +225,7 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
             filter[i * filterSize] = fone;
             (*filterPos)[i]        = i;
         }
-    } else if (flags & SWS_POINT) { // lame looking point sampling mode
+    } else if (scaler == SWS_POINT) { // lame looking point sampling mode
         int i;
         int64_t xDstInSrc;
         filterSize = 1;
@@ -486,8 +240,8 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
             filter[i]       = fone;
             xDstInSrc      += xInc;
         }
-    } else if ((xInc <= (1 << 16) && (flags & SWS_AREA)) ||
-               (flags & SWS_FAST_BILINEAR)) { // bilinear upscale
+    } else if ((xInc <= (1 << 16) && (scaler == SWS_AREA)) ||
+               (scaler == SWS_FAST_BILINEAR)) { // bilinear upscale
         int i;
         int64_t xDstInSrc;
         filterSize = 2;
@@ -515,14 +269,19 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
         int sizeFactor = -1;
 
         for (i = 0; i < FF_ARRAY_ELEMS(scale_algorithms); i++) {
-            if (flags & scale_algorithms[i].flag && scale_algorithms[i].size_factor > 0) {
+            if (scaler == scale_algorithms[i].flag && scale_algorithms[i].size_factor > 0) {
                 sizeFactor = scale_algorithms[i].size_factor;
                 break;
             }
         }
-        if (flags & SWS_LANCZOS)
+        if (scaler == SWS_LANCZOS)
             sizeFactor = param[0] != SWS_PARAM_DEFAULT ? ceil(2 * param[0]) : 6;
         av_assert0(sizeFactor > 0);
+
+        if (sizeFactor > 50) {
+            ret = AVERROR(EINVAL);
+            goto fail;
+        }
 
         if (xInc <= 1 << 16)
             filterSize = 1 + sizeFactor;    // upscale
@@ -532,7 +291,8 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
         filterSize = FFMIN(filterSize, srcW - 2);
         filterSize = FFMAX(filterSize, 1);
 
-        if (!FF_ALLOC_TYPED_ARRAY(filter, dstW * filterSize))
+        filter = av_malloc_array(dstW, filterSize * sizeof(*filter));
+        if (!filter)
             goto nomem;
         xDstInSrc = ((dstPos*(int64_t)xInc)>>7) - ((srcPos*0x10000LL)>>7);
         for (i = 0; i < dstW; i++) {
@@ -548,7 +308,7 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
                     d = d * dstW / srcW;
                 floatd = d * (1.0 / (1 << 30));
 
-                if (flags & SWS_BICUBIC) {
+                if (scaler == SWS_BICUBIC) {
                     int64_t B = (param[0] != SWS_PARAM_DEFAULT ? param[0] :   0) * (1 << 24);
                     int64_t C = (param[1] != SWS_PARAM_DEFAULT ? param[1] : 0.6) * (1 << 24);
 
@@ -569,7 +329,7 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
                                       (8 * B + 24 * C) * (1 << 30);
                     }
                     coeff /= (1LL<<54)/fone;
-                } else if (flags & SWS_X) {
+                } else if (scaler == SWS_X) {
                     double A = param[0] != SWS_PARAM_DEFAULT ? param[0] : 1.0;
                     double c;
 
@@ -582,7 +342,7 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
                     else
                         c = pow(c, A);
                     coeff = (c * 0.5 + 0.5) * fone;
-                } else if (flags & SWS_AREA) {
+                } else if (scaler == SWS_AREA) {
                     int64_t d2 = d - (1 << 29);
                     if (d2 * xInc < -(1LL << (29 + 16)))
                         coeff = 1.0 * (1LL << (30 + 16));
@@ -591,23 +351,23 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
                     else
                         coeff = 0.0;
                     coeff *= fone >> (30 + 16);
-                } else if (flags & SWS_GAUSS) {
+                } else if (scaler == SWS_GAUSS) {
                     double p = param[0] != SWS_PARAM_DEFAULT ? param[0] : 3.0;
                     coeff = exp2(-p * floatd * floatd) * fone;
-                } else if (flags & SWS_SINC) {
+                } else if (scaler == SWS_SINC) {
                     coeff = (d ? sin(floatd * M_PI) / (floatd * M_PI) : 1.0) * fone;
-                } else if (flags & SWS_LANCZOS) {
+                } else if (scaler == SWS_LANCZOS) {
                     double p = param[0] != SWS_PARAM_DEFAULT ? param[0] : 3.0;
                     coeff = (d ? sin(floatd * M_PI) * sin(floatd * M_PI / p) /
                              (floatd * floatd * M_PI * M_PI / p) : 1.0) * fone;
                     if (floatd > p)
                         coeff = 0;
-                } else if (flags & SWS_BILINEAR) {
+                } else if (scaler == SWS_BILINEAR) {
                     coeff = (1 << 30) - d;
                     if (coeff < 0)
                         coeff = 0;
                     coeff *= fone >> 30;
-                } else if (flags & SWS_SPLINE) {
+                } else if (scaler == SWS_SPLINE) {
                     double p = -2.196152422706632;
                     coeff = getSplineCoeff(1.0, 0.0, p, -p - 1.0, floatd) * fone;
                 } else {
@@ -631,7 +391,8 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
     if (dstFilter)
         filter2Size += dstFilter->length - 1;
     av_assert0(filter2Size > 0);
-    if (!FF_ALLOCZ_TYPED_ARRAY(filter2, dstW * filter2Size))
+    filter2 = av_calloc(dstW, filter2Size * sizeof(*filter2));
+    if (!filter2)
         goto nomem;
     for (i = 0; i < dstW; i++) {
         int j, k;
@@ -799,7 +560,8 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
 
     // Note the +1 is for the MMX scaler which reads over the end
     /* align at 16 for AltiVec (needed by hScale_altivec_real) */
-    if (!FF_ALLOCZ_TYPED_ARRAY(*outFilter, *outFilterSize * (dstW + 3)))
+    *outFilter = av_calloc(dstW + 3, *outFilterSize * sizeof(**outFilter));
+    if (!*outFilter)
         goto nomem;
 
     /* normalize & store in outFilter */
@@ -942,62 +704,72 @@ static void fill_rgb2yuv_table(SwsInternal *c, const int table[4], int dstRange)
         AV_WL16(p + 16*4 + 2*i, map[i] >= 0 ? c->input_rgb2yuv_table[map[i]] : 0);
 }
 
-static int fill_xyztables(SwsInternal *c)
+#if CONFIG_SMALL
+static void init_xyz_tables(uint16_t xyzgamma_tab[4096],  uint16_t xyzgammainv_tab[65536],
+                            uint16_t rgbgamma_tab[65536], uint16_t rgbgammainv_tab[4096])
+#else
+static uint16_t xyzgamma_tab[4096],  rgbgammainv_tab[4096];
+static uint16_t rgbgamma_tab[65536], xyzgammainv_tab[65536];
+static av_cold void init_xyz_tables(void)
+#endif
 {
-    int i;
-    double xyzgamma = XYZ_GAMMA;
-    double rgbgamma = 1.0 / RGB_GAMMA;
+    double xyzgamma    = XYZ_GAMMA;
+    double rgbgamma    = 1.0 / RGB_GAMMA;
     double xyzgammainv = 1.0 / XYZ_GAMMA;
     double rgbgammainv = RGB_GAMMA;
-    static const int16_t xyz2rgb_matrix[3][4] = {
-        {13270, -6295, -2041},
-        {-3969,  7682,   170},
-        {  228,  -835,  4329} };
-    static const int16_t rgb2xyz_matrix[3][4] = {
-        {1689, 1464,  739},
-        { 871, 2929,  296},
-        {  79,  488, 3891} };
-#if !CONFIG_SMALL
-    static uint16_t xyzgamma_tab[4096],  rgbgammainv_tab[4096];
-    static uint16_t rgbgamma_tab[65536], xyzgammainv_tab[65536];
-#endif
-    if (c->xyzgamma)
-        return 0;
-
-    memcpy(c->xyz2rgb_matrix, xyz2rgb_matrix, sizeof(c->xyz2rgb_matrix));
-    memcpy(c->rgb2xyz_matrix, rgb2xyz_matrix, sizeof(c->rgb2xyz_matrix));
-
-#if CONFIG_SMALL
-    c->xyzgamma = av_malloc(sizeof(uint16_t) * 2 * (4096 + 65536));
-    if (!c->xyzgamma)
-        return AVERROR(ENOMEM);
-    c->rgbgammainv = c->xyzgamma + 4096;
-    c->rgbgamma = c->rgbgammainv + 4096;
-    c->xyzgammainv = c->rgbgamma + 65536;
-#else
-    c->xyzgamma = xyzgamma_tab;
-    c->rgbgamma = rgbgamma_tab;
-    c->xyzgammainv = xyzgammainv_tab;
-    c->rgbgammainv = rgbgammainv_tab;
-    if (xyzgamma_tab[4095])
-        return 0;
-#endif
 
     /* set input gamma vectors */
-    for (i = 0; i < 4096; i++) {
-        c->xyzgamma[i]    = lrint(pow(i / 4095.0, xyzgamma) * 65535.0);
-        c->rgbgammainv[i] = lrint(pow(i / 4095.0, rgbgammainv) * 65535.0);
+    for (int i = 0; i < 4096; i++) {
+        xyzgamma_tab[i]    = lrint(pow(i / 4095.0, xyzgamma)    * 65535.0);
+        rgbgammainv_tab[i] = lrint(pow(i / 4095.0, rgbgammainv) * 65535.0);
     }
 
     /* set output gamma vectors */
-    for (i = 0; i < 65536; i++) {
-        c->rgbgamma[i]    = lrint(pow(i / 65535.0, rgbgamma) * 4095.0);
-        c->xyzgammainv[i] = lrint(pow(i / 65535.0, xyzgammainv) * 4095.0);
+    for (int i = 0; i < 65536; i++) {
+        rgbgamma_tab[i]    = lrint(pow(i / 65535.0, rgbgamma)    * 4095.0);
+        xyzgammainv_tab[i] = lrint(pow(i / 65535.0, xyzgammainv) * 4095.0);
     }
+}
+
+av_cold int ff_sws_fill_xyztables(SwsInternal *c)
+{
+    static const int16_t xyz2rgb_matrix[3][3] = {
+        {13270, -6295, -2041},
+        {-3969,  7682,   170},
+        {  228,  -835,  4329} };
+    static const int16_t rgb2xyz_matrix[3][3] = {
+        {1689, 1464,  739},
+        { 871, 2929,  296},
+        {  79,  488, 3891} };
+
+    if (c->xyz2rgb.gamma.in)
+        return 0;
+
+    memcpy(c->xyz2rgb.mat, xyz2rgb_matrix, sizeof(c->xyz2rgb.mat));
+    memcpy(c->rgb2xyz.mat, rgb2xyz_matrix, sizeof(c->rgb2xyz.mat));
+
+#if CONFIG_SMALL
+    c->xyz2rgb.gamma.in = av_malloc(sizeof(uint16_t) * 2 * (4096 + 65536));
+    if (!c->xyz2rgb.gamma.in)
+        return AVERROR(ENOMEM);
+    c->rgb2xyz.gamma.in  = c->xyz2rgb.gamma.in  + 4096;
+    c->xyz2rgb.gamma.out = c->rgb2xyz.gamma.in  + 4096;
+    c->rgb2xyz.gamma.out = c->xyz2rgb.gamma.out + 65536;
+    init_xyz_tables(c->xyz2rgb.gamma.in,  c->rgb2xyz.gamma.out,
+                    c->xyz2rgb.gamma.out, c->rgb2xyz.gamma.in);
+#else
+    c->xyz2rgb.gamma.in  = xyzgamma_tab;
+    c->xyz2rgb.gamma.out = rgbgamma_tab;
+    c->rgb2xyz.gamma.in  = rgbgammainv_tab;
+    c->rgb2xyz.gamma.out = xyzgammainv_tab;
+
+    static AVOnce xyz_init_static_once = AV_ONCE_INIT;
+    ff_thread_once(&xyz_init_static_once, init_xyz_tables);
+#endif
     return 0;
 }
 
-static int handle_jpeg(enum AVPixelFormat *format)
+static int handle_jpeg(/* enum AVPixelFormat */ int *format)
 {
     switch (*format) {
     case AV_PIX_FMT_YUVJ420P:
@@ -1035,7 +807,7 @@ static int handle_jpeg(enum AVPixelFormat *format)
     }
 }
 
-static int handle_0alpha(enum AVPixelFormat *format)
+static int handle_0alpha(/* enum AVPixelFormat */ int *format)
 {
     switch (*format) {
     case AV_PIX_FMT_0BGR    : *format = AV_PIX_FMT_ABGR   ; return 1;
@@ -1046,7 +818,7 @@ static int handle_0alpha(enum AVPixelFormat *format)
     }
 }
 
-static int handle_xyz(enum AVPixelFormat *format)
+static int handle_xyz(/* enum AVPixelFormat */ int *format)
 {
     switch (*format) {
     case AV_PIX_FMT_XYZ12BE : *format = AV_PIX_FMT_RGB48BE; return 1;
@@ -1063,7 +835,7 @@ static int handle_formats(SwsContext *sws)
     c->srcXYZ    |= handle_xyz(&sws->src_format);
     c->dstXYZ    |= handle_xyz(&sws->dst_format);
     if (c->srcXYZ || c->dstXYZ)
-        return fill_xyztables(c);
+        return ff_sws_fill_xyztables(c);
     else
         return 0;
 }
@@ -1258,7 +1030,7 @@ int sws_getColorspaceDetails(SwsContext *sws, int **inv_table,
 
 SwsContext *sws_alloc_context(void)
 {
-    SwsInternal *c = (SwsInternal *) av_mallocz(sizeof(SwsInternal));
+    SwsInternal *c = av_mallocz(sizeof(*c) + SWSINTERNAL_ADDITIONAL_ASM_SIZE);
     if (!c)
         return NULL;
 
@@ -1345,6 +1117,22 @@ static enum AVPixelFormat alphaless_fmt(enum AVPixelFormat fmt)
     }
 }
 
+static int scaler_flag(SwsScaler scaler, int fallback)
+{
+    switch (scaler) {
+    case SWS_SCALE_BILINEAR: return SWS_BILINEAR; break;
+    case SWS_SCALE_BICUBIC:  return SWS_BICUBIC;  break;
+    case SWS_SCALE_POINT:    return SWS_POINT;    break;
+    case SWS_SCALE_AREA:     return SWS_AREA;     break;
+    case SWS_SCALE_GAUSSIAN: return SWS_GAUSS;    break;
+    case SWS_SCALE_SINC:     return SWS_SINC;     break;
+    case SWS_SCALE_LANCZOS:  return SWS_LANCZOS;  break;
+    case SWS_SCALE_SPLINE:   return SWS_SPLINE;   break;
+    default:
+        return fallback;
+    }
+}
+
 av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
                                        SwsFilter *dstFilter)
 {
@@ -1419,17 +1207,31 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
     /* provide a default scaler if not set by caller */
     if (!i) {
         if (dstW < srcW && dstH < srcH)
-            flags |= SWS_BICUBIC;
+            i = SWS_BICUBIC;
         else if (dstW > srcW && dstH > srcH)
-            flags |= SWS_BICUBIC;
+            i = SWS_BICUBIC;
         else
-            flags |= SWS_BICUBIC;
+            i = SWS_BICUBIC;
+        flags |= i;
         sws->flags = flags;
     } else if (i & (i - 1)) {
         av_log(c, AV_LOG_ERROR,
                "Exactly one scaler algorithm must be chosen, got %X\n", i);
         return AVERROR(EINVAL);
     }
+
+    if (i == SWS_FAST_BILINEAR) {
+        if (srcW < 8 || dstW <= 8) {
+            i = SWS_BILINEAR;
+            flags ^= SWS_FAST_BILINEAR | i;
+            sws->flags = flags;
+        }
+    }
+
+    SwsScaler scaler_sub = sws->scaler_sub ? sws->scaler_sub : sws->scaler;
+    int lum_scaler = scaler_flag(sws->scaler, i == SWS_BICUBLIN ? SWS_BICUBIC  : i);
+    int chr_scaler = scaler_flag(scaler_sub,  i == SWS_BICUBLIN ? SWS_BILINEAR : i);
+
     /* sanity check */
     if (srcW < 1 || srcH < 1 || dstW < 1 || dstH < 1) {
         /* FIXME check if these are enough and try to lower them after
@@ -1438,20 +1240,14 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
                srcW, srcH, dstW, dstH);
         return AVERROR(EINVAL);
     }
-    if (flags & SWS_FAST_BILINEAR) {
-        if (srcW < 8 || dstW < 8) {
-            flags ^= SWS_FAST_BILINEAR | SWS_BILINEAR;
-            sws->flags = flags;
-        }
-    }
 
     if (!dstFilter)
         dstFilter = &dummyFilter;
     if (!srcFilter)
         srcFilter = &dummyFilter;
 
-    c->lumXInc      = (((int64_t)srcW << 16) + (dstW >> 1)) / dstW;
-    c->lumYInc      = (((int64_t)srcH << 16) + (dstH >> 1)) / dstH;
+    int64_t lumXInc      = (((int64_t)srcW << 16) + (dstW >> 1)) / dstW;
+    int64_t lumYInc      = (((int64_t)srcH << 16) + (dstH >> 1)) / dstH;
     c->dstFormatBpp = av_get_bits_per_pixel(desc_dst);
     c->srcFormatBpp = av_get_bits_per_pixel(desc_src);
     c->vRounder     = 4 * 0x0001000100010001ULL;
@@ -1575,8 +1371,10 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
         srcFormat != AV_PIX_FMT_RGB4_BYTE && srcFormat != AV_PIX_FMT_BGR4_BYTE &&
         srcFormat != AV_PIX_FMT_GBRP9BE   && srcFormat != AV_PIX_FMT_GBRP9LE  &&
         srcFormat != AV_PIX_FMT_GBRP10BE  && srcFormat != AV_PIX_FMT_GBRP10LE &&
+        srcFormat != AV_PIX_FMT_GBRP10MSBBE  && srcFormat != AV_PIX_FMT_GBRP10MSBLE &&
         srcFormat != AV_PIX_FMT_GBRAP10BE && srcFormat != AV_PIX_FMT_GBRAP10LE &&
         srcFormat != AV_PIX_FMT_GBRP12BE  && srcFormat != AV_PIX_FMT_GBRP12LE &&
+        srcFormat != AV_PIX_FMT_GBRP12MSBBE && srcFormat != AV_PIX_FMT_GBRP12MSBLE &&
         srcFormat != AV_PIX_FMT_GBRAP12BE && srcFormat != AV_PIX_FMT_GBRAP12LE &&
         srcFormat != AV_PIX_FMT_GBRAP14BE && srcFormat != AV_PIX_FMT_GBRAP14LE &&
         srcFormat != AV_PIX_FMT_GBRP14BE  && srcFormat != AV_PIX_FMT_GBRP14LE &&
@@ -1626,8 +1424,8 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
     } else
         c->canMMXEXTBeUsed = 0;
 
-    c->chrXInc = (((int64_t)c->chrSrcW << 16) + (c->chrDstW >> 1)) / c->chrDstW;
-    c->chrYInc = (((int64_t)c->chrSrcH << 16) + (c->chrDstH >> 1)) / c->chrDstH;
+    int64_t chrXInc = (((int64_t)c->chrSrcW << 16) + (c->chrDstW >> 1)) / c->chrDstW;
+    int64_t chrYInc = (((int64_t)c->chrSrcH << 16) + (c->chrDstH >> 1)) / c->chrDstH;
 
     /* Match pixel 0 of the src to pixel 0 of dst and match pixel n-2 of src
      * to pixel n-2 of dst, but only for the FAST_BILINEAR mode otherwise do
@@ -1638,15 +1436,26 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
      * some special code for the first and last pixel */
     if (flags & SWS_FAST_BILINEAR) {
         if (c->canMMXEXTBeUsed) {
-            c->lumXInc += 20;
-            c->chrXInc += 20;
+            lumXInc += 20;
+            chrXInc += 20;
         }
         // we don't use the x86 asm scaler if MMX is available
         else if (INLINE_MMX(cpu_flags) && c->dstBpc <= 14) {
-            c->lumXInc = ((int64_t)(srcW       - 2) << 16) / (dstW       - 2) - 20;
-            c->chrXInc = ((int64_t)(c->chrSrcW - 2) << 16) / (c->chrDstW - 2) - 20;
+            lumXInc = ((int64_t)(srcW       - 2) << 16) / (dstW       - 2) - 20;
+            chrXInc = ((int64_t)(c->chrSrcW - 2) << 16) / (c->chrDstW - 2) - 20;
         }
     }
+    if (chrXInc < 10 || chrXInc > INT_MAX ||
+        chrYInc < 10 || chrYInc > INT_MAX ||
+        lumXInc < 10 || lumXInc > INT_MAX ||
+        lumYInc < 10 || lumYInc > INT_MAX)
+        return AVERROR_PATCHWELCOME;
+
+    c->lumXInc = lumXInc;
+    c->lumYInc = lumYInc;
+    c->chrXInc = chrXInc;
+    c->chrYInc = chrYInc;
+
 
     // hardcoded for now
     c->gamma_value = 2.2;
@@ -1906,7 +1715,7 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
             if ((ret = initFilter(&c->hLumFilter, &c->hLumFilterPos,
                            &c->hLumFilterSize, c->lumXInc,
                            srcW, dstW, filterAlign, 1 << 14,
-                           (flags & SWS_BICUBLIN) ? (flags | SWS_BICUBIC) : flags,
+                           lum_scaler, flags,
                            cpu_flags, srcFilter->lumH, dstFilter->lumH,
                            sws->scaler_params,
                            get_local_pos(c, 0, 0, 0),
@@ -1917,7 +1726,7 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
             if ((ret = initFilter(&c->hChrFilter, &c->hChrFilterPos,
                            &c->hChrFilterSize, c->chrXInc,
                            c->chrSrcW, c->chrDstW, filterAlign, 1 << 14,
-                           (flags & SWS_BICUBLIN) ? (flags | SWS_BILINEAR) : flags,
+                           chr_scaler, flags,
                            cpu_flags, srcFilter->chrH, dstFilter->chrH,
                            sws->scaler_params,
                            get_local_pos(c, c->chrSrcHSubSample, sws->src_h_chr_pos, 0),
@@ -1934,43 +1743,35 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
                                 PPC_ALTIVEC(cpu_flags) ? 8 :
                                 have_neon(cpu_flags)   ? 2 : 1;
 
-        if ((ret = initFilter(&c->vLumFilter, &c->vLumFilterPos, &c->vLumFilterSize,
+        ret = initFilter(&c->vLumFilter, &c->vLumFilterPos, &c->vLumFilterSize,
                        c->lumYInc, srcH, dstH, filterAlign, (1 << 12),
-                       (flags & SWS_BICUBLIN) ? (flags | SWS_BICUBIC) : flags,
+                       lum_scaler, flags,
                        cpu_flags, srcFilter->lumV, dstFilter->lumV,
                        sws->scaler_params,
                        get_local_pos(c, 0, 0, 1),
-                       get_local_pos(c, 0, 0, 1))) < 0)
+                       get_local_pos(c, 0, 0, 1));
+        int usecascade = (ret == RETCODE_USE_CASCADE);
+        if (ret < 0 && !usecascade)
             goto fail;
         if ((ret = initFilter(&c->vChrFilter, &c->vChrFilterPos, &c->vChrFilterSize,
                        c->chrYInc, c->chrSrcH, c->chrDstH,
                        filterAlign, (1 << 12),
-                       (flags & SWS_BICUBLIN) ? (flags | SWS_BILINEAR) : flags,
+                       chr_scaler, flags,
                        cpu_flags, srcFilter->chrV, dstFilter->chrV,
                        sws->scaler_params,
                        get_local_pos(c, c->chrSrcVSubSample, sws->src_v_chr_pos, 1),
                        get_local_pos(c, c->chrDstVSubSample, sws->dst_v_chr_pos, 1))) < 0)
 
             goto fail;
+        if (usecascade) {
+            ret = RETCODE_USE_CASCADE;
+            goto fail;
+        }
 
 #if HAVE_ALTIVEC
-        if (!FF_ALLOC_TYPED_ARRAY(c->vYCoeffsBank, c->vLumFilterSize * sws->dst_h) ||
-            !FF_ALLOC_TYPED_ARRAY(c->vCCoeffsBank, c->vChrFilterSize * c->chrDstH))
-            goto nomem;
-
-        for (i = 0; i < c->vLumFilterSize * sws->dst_h; i++) {
-            int j;
-            short *p = (short *)&c->vYCoeffsBank[i];
-            for (j = 0; j < 8; j++)
-                p[j] = c->vLumFilter[i];
-        }
-
-        for (i = 0; i < c->vChrFilterSize * c->chrDstH; i++) {
-            int j;
-            short *p = (short *)&c->vCCoeffsBank[i];
-            for (j = 0; j < 8; j++)
-                p[j] = c->vChrFilter[i];
-        }
+        ret = ff_sws_init_altivec_bufs(c);
+        if (ret < 0)
+            goto fail;
 #endif
     }
 
@@ -2123,6 +1924,7 @@ av_cold int sws_init_context(SwsContext *sws, SwsFilter *srcFilter,
     enum AVPixelFormat src_format, dst_format;
     int ret;
 
+    c->is_legacy_init = 1;
     c->frame_src = av_frame_alloc();
     c->frame_dst = av_frame_alloc();
     if (!c->frame_src || !c->frame_dst)
@@ -2487,8 +2289,11 @@ void sws_freeContext(SwsContext *sws)
     if (!c)
         return;
 
+    av_refstruct_unref(&c->hw_priv);
+
     for (i = 0; i < FF_ARRAY_ELEMS(c->graph); i++)
         ff_sws_graph_free(&c->graph[i]);
+    ff_frame_pool_uninit(&c->frame_pool);
 
     for (i = 0; i < c->nb_slice_ctx; i++)
         sws_freeContext(c->slice_ctx[i]);
@@ -2510,8 +2315,7 @@ void sws_freeContext(SwsContext *sws)
     av_freep(&c->hLumFilter);
     av_freep(&c->hChrFilter);
 #if HAVE_ALTIVEC
-    av_freep(&c->vYCoeffsBank);
-    av_freep(&c->vCCoeffsBank);
+    ff_sws_free_altivec_bufs(c);
 #endif
 
     av_freep(&c->vLumFilterPos);
@@ -2551,7 +2355,7 @@ void sws_freeContext(SwsContext *sws)
     av_freep(&c->gamma);
     av_freep(&c->inv_gamma);
 #if CONFIG_SMALL
-    av_freep(&c->xyzgamma);
+    av_freep(&c->xyz2rgb.gamma.in);
 #endif
 
     av_freep(&c->rgb0_scratch);
@@ -2594,8 +2398,8 @@ SwsContext *sws_getCachedContext(SwsContext *prev, int srcW,
                  prev->dst_h            == dstH      &&
                  prev->dst_format       == dstFormat &&
                  prev->flags            == flags     &&
-                 prev->scaler_params[0] == param[0]  &&
-                 prev->scaler_params[1] == param[1])) {
+                 !memcmp(prev->scaler_params, param,
+                         sizeof(prev->scaler_params)))) {
         return prev;
     }
 
@@ -2616,8 +2420,8 @@ SwsContext *sws_getCachedContext(SwsContext *prev, int srcW,
     sws->dst_h            = dstH;
     sws->dst_format       = dstFormat;
     sws->flags            = flags;
-    sws->scaler_params[0] = param[0];
-    sws->scaler_params[1] = param[1];
+    for (int i = 0; i < SWS_NUM_SCALER_PARAMS; i++)
+        sws->scaler_params[i] = param[i];
 
     if (sws_init_context(sws, srcFilter, dstFilter) < 0)
         sws_free_context(&sws);
@@ -2683,309 +2487,4 @@ int ff_range_add(RangeList *rl, unsigned int start, unsigned int len)
     }
 
     return 0;
-}
-
-/**
- * This function also sanitizes and strips the input data, removing irrelevant
- * fields for certain formats.
- */
-SwsFormat ff_fmt_from_frame(const AVFrame *frame, int field)
-{
-    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(frame->format);
-    const AVColorPrimariesDesc *primaries;
-    AVFrameSideData *sd;
-
-    SwsFormat fmt = {
-        .width  = frame->width,
-        .height = frame->height,
-        .format = frame->format,
-        .range  = frame->color_range,
-        .csp    = frame->colorspace,
-        .loc    = frame->chroma_location,
-        .desc   = desc,
-        .color = {
-            .prim = frame->color_primaries,
-            .trc  = frame->color_trc,
-        },
-    };
-
-    av_assert1(fmt.width > 0);
-    av_assert1(fmt.height > 0);
-    av_assert1(fmt.format != AV_PIX_FMT_NONE);
-    av_assert0(desc);
-    if (desc->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL | AV_PIX_FMT_FLAG_BAYER)) {
-        /* RGB-like family */
-        fmt.csp   = AVCOL_SPC_RGB;
-        fmt.range = AVCOL_RANGE_JPEG;
-    } else if (desc->flags & AV_PIX_FMT_FLAG_XYZ) {
-        fmt.csp   = AVCOL_SPC_UNSPECIFIED;
-        fmt.color = (SwsColor) {
-            .prim = AVCOL_PRI_BT709, /* swscale currently hard-codes this XYZ matrix */
-            .trc  = AVCOL_TRC_SMPTE428,
-        };
-    } else if (desc->nb_components < 3) {
-        /* Grayscale formats */
-        fmt.color.prim = AVCOL_PRI_UNSPECIFIED;
-        fmt.csp        = AVCOL_SPC_UNSPECIFIED;
-        if (desc->flags & AV_PIX_FMT_FLAG_FLOAT)
-            fmt.range = AVCOL_RANGE_UNSPECIFIED;
-        else
-            fmt.range = AVCOL_RANGE_JPEG; // FIXME: this restriction should be lifted
-    }
-
-    switch (frame->format) {
-    case AV_PIX_FMT_YUVJ420P:
-    case AV_PIX_FMT_YUVJ411P:
-    case AV_PIX_FMT_YUVJ422P:
-    case AV_PIX_FMT_YUVJ444P:
-    case AV_PIX_FMT_YUVJ440P:
-        fmt.range = AVCOL_RANGE_JPEG;
-        break;
-    }
-
-    if (!desc->log2_chroma_w && !desc->log2_chroma_h)
-        fmt.loc = AVCHROMA_LOC_UNSPECIFIED;
-
-    if (frame->flags & AV_FRAME_FLAG_INTERLACED) {
-        fmt.height = (fmt.height + (field == FIELD_TOP)) >> 1;
-        fmt.interlaced = 1;
-    }
-
-    /* Set luminance and gamut information */
-    fmt.color.min_luma = av_make_q(0, 1);
-    switch (fmt.color.trc) {
-    case AVCOL_TRC_SMPTE2084:
-        fmt.color.max_luma = av_make_q(10000, 1); break;
-    case AVCOL_TRC_ARIB_STD_B67:
-        fmt.color.max_luma = av_make_q( 1000, 1); break; /* HLG reference display */
-    default:
-        fmt.color.max_luma = av_make_q(  203, 1); break; /* SDR reference brightness */
-    }
-
-    primaries = av_csp_primaries_desc_from_id(fmt.color.prim);
-    if (primaries)
-        fmt.color.gamut = primaries->prim;
-
-    if ((sd = av_frame_get_side_data(frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA))) {
-        const AVMasteringDisplayMetadata *mdm = (const AVMasteringDisplayMetadata *) sd->data;
-        if (mdm->has_luminance) {
-            fmt.color.min_luma = mdm->min_luminance;
-            fmt.color.max_luma = mdm->max_luminance;
-        }
-
-        if (mdm->has_primaries) {
-            /* Ignore mastering display white point as it has no bearance on
-             * the underlying content */
-            fmt.color.gamut.r.x = mdm->display_primaries[0][0];
-            fmt.color.gamut.r.y = mdm->display_primaries[0][1];
-            fmt.color.gamut.g.x = mdm->display_primaries[1][0];
-            fmt.color.gamut.g.y = mdm->display_primaries[1][1];
-            fmt.color.gamut.b.x = mdm->display_primaries[2][0];
-            fmt.color.gamut.b.y = mdm->display_primaries[2][1];
-        }
-    }
-
-    if ((sd = av_frame_get_side_data(frame, AV_FRAME_DATA_DYNAMIC_HDR_PLUS))) {
-        const AVDynamicHDRPlus *dhp = (const AVDynamicHDRPlus *) sd->data;
-        const AVHDRPlusColorTransformParams *pars = &dhp->params[0];
-        const AVRational nits = av_make_q(10000, 1);
-        AVRational maxrgb = pars->maxscl[0];
-
-        if (!dhp->num_windows || dhp->application_version > 1)
-            goto skip_hdr10;
-
-        /* Maximum of MaxSCL components */
-        if (av_cmp_q(pars->maxscl[1], maxrgb) > 0)
-            maxrgb = pars->maxscl[1];
-        if (av_cmp_q(pars->maxscl[2], maxrgb) > 0)
-            maxrgb = pars->maxscl[2];
-
-        if (maxrgb.num > 0) {
-            /* Estimate true luminance from MaxSCL */
-            const AVLumaCoefficients *luma = av_csp_luma_coeffs_from_avcsp(fmt.csp);
-            if (!luma)
-                goto skip_hdr10;
-            fmt.color.frame_peak = av_add_q(av_mul_q(luma->cr, pars->maxscl[0]),
-                                   av_add_q(av_mul_q(luma->cg, pars->maxscl[1]),
-                                            av_mul_q(luma->cb, pars->maxscl[2])));
-            /* Scale the scene average brightness by the ratio between the
-             * maximum luminance and the MaxRGB values */
-            fmt.color.frame_avg = av_mul_q(pars->average_maxrgb,
-                                           av_div_q(fmt.color.frame_peak, maxrgb));
-        } else {
-            /**
-             * Calculate largest value from histogram to use as fallback for
-             * clips with missing MaxSCL information. Note that this may end
-             * up picking the "reserved" value at the 5% percentile, which in
-             * practice appears to track the brightest pixel in the scene.
-             */
-            for (int i = 0; i < pars->num_distribution_maxrgb_percentiles; i++) {
-                const AVRational pct = pars->distribution_maxrgb[i].percentile;
-                if (av_cmp_q(pct, maxrgb) > 0)
-                    maxrgb = pct;
-                fmt.color.frame_peak = maxrgb;
-                fmt.color.frame_avg  = pars->average_maxrgb;
-            }
-        }
-
-        /* Rescale to nits */
-        fmt.color.frame_peak = av_mul_q(nits, fmt.color.frame_peak);
-        fmt.color.frame_avg  = av_mul_q(nits, fmt.color.frame_avg);
-    }
-skip_hdr10:
-
-    /* PQ is always scaled down to absolute zero, so ignore mastering metadata */
-    if (fmt.color.trc == AVCOL_TRC_SMPTE2084)
-        fmt.color.min_luma = av_make_q(0, 1);
-
-    return fmt;
-}
-
-static int infer_prim_ref(SwsColor *csp, const SwsColor *ref)
-{
-    if (csp->prim != AVCOL_PRI_UNSPECIFIED)
-        return 0;
-
-    /* Re-use the reference gamut only for "safe", similar primaries */
-    switch (ref->prim) {
-    case AVCOL_PRI_BT709:
-    case AVCOL_PRI_BT470M:
-    case AVCOL_PRI_BT470BG:
-    case AVCOL_PRI_SMPTE170M:
-    case AVCOL_PRI_SMPTE240M:
-        csp->prim  = ref->prim;
-        csp->gamut = ref->gamut;
-        break;
-    default:
-        csp->prim  = AVCOL_PRI_BT709;
-        csp->gamut = av_csp_primaries_desc_from_id(csp->prim)->prim;
-        break;
-    }
-
-    return 1;
-}
-
-static int infer_trc_ref(SwsColor *csp, const SwsColor *ref)
-{
-    if (csp->trc != AVCOL_TRC_UNSPECIFIED)
-        return 0;
-
-    /* Pick a suitable SDR transfer function, to try and minimize conversions */
-    switch (ref->trc) {
-    case AVCOL_TRC_UNSPECIFIED:
-    /* HDR curves, never default to these */
-    case AVCOL_TRC_SMPTE2084:
-    case AVCOL_TRC_ARIB_STD_B67:
-        csp->trc = AVCOL_TRC_BT709;
-        csp->min_luma = av_make_q(0, 1);
-        csp->max_luma = av_make_q(203, 1);
-        break;
-    default:
-        csp->trc = ref->trc;
-        csp->min_luma = ref->min_luma;
-        csp->max_luma = ref->max_luma;
-        break;
-    }
-
-    return 1;
-}
-
-int ff_infer_colors(SwsColor *src, SwsColor *dst)
-{
-    int incomplete = 0;
-
-    incomplete |= infer_prim_ref(dst, src);
-    incomplete |= infer_prim_ref(src, dst);
-    av_assert0(src->prim != AVCOL_PRI_UNSPECIFIED);
-    av_assert0(dst->prim != AVCOL_PRI_UNSPECIFIED);
-
-    incomplete |= infer_trc_ref(dst, src);
-    incomplete |= infer_trc_ref(src, dst);
-    av_assert0(src->trc != AVCOL_TRC_UNSPECIFIED);
-    av_assert0(dst->trc != AVCOL_TRC_UNSPECIFIED);
-
-    return incomplete;
-}
-
-int sws_test_format(enum AVPixelFormat format, int output)
-{
-    return output ? sws_isSupportedOutput(format) : sws_isSupportedInput(format);
-}
-
-int sws_test_colorspace(enum AVColorSpace csp, int output)
-{
-    switch (csp) {
-    case AVCOL_SPC_UNSPECIFIED:
-    case AVCOL_SPC_RGB:
-    case AVCOL_SPC_BT709:
-    case AVCOL_SPC_BT470BG:
-    case AVCOL_SPC_SMPTE170M:
-    case AVCOL_SPC_FCC:
-    case AVCOL_SPC_SMPTE240M:
-    case AVCOL_SPC_BT2020_NCL:
-        return 1;
-    default:
-        return 0;
-    }
-}
-
-int sws_test_primaries(enum AVColorPrimaries prim, int output)
-{
-    return prim > AVCOL_PRI_RESERVED0 && prim < AVCOL_PRI_NB &&
-           prim != AVCOL_PRI_RESERVED;
-}
-
-int sws_test_transfer(enum AVColorTransferCharacteristic trc, int output)
-{
-    av_csp_eotf_function eotf = output ? av_csp_itu_eotf_inv(trc)
-                                       : av_csp_itu_eotf(trc);
-    return trc == AVCOL_TRC_UNSPECIFIED || eotf != NULL;
-}
-
-static int test_range(enum AVColorRange range)
-{
-    return range >= 0 && range < AVCOL_RANGE_NB;
-}
-
-static int test_loc(enum AVChromaLocation loc)
-{
-    return loc >= 0 && loc < AVCHROMA_LOC_NB;
-}
-
-int ff_test_fmt(const SwsFormat *fmt, int output)
-{
-    return fmt->width > 0 && fmt->height > 0            &&
-           sws_test_format    (fmt->format,     output) &&
-           sws_test_colorspace(fmt->csp,        output) &&
-           sws_test_primaries (fmt->color.prim, output) &&
-           sws_test_transfer  (fmt->color.trc,  output) &&
-           test_range         (fmt->range)              &&
-           test_loc           (fmt->loc);
-}
-
-int sws_test_frame(const AVFrame *frame, int output)
-{
-    for (int field = 0; field < 2; field++) {
-        const SwsFormat fmt = ff_fmt_from_frame(frame, field);
-        if (!ff_test_fmt(&fmt, output))
-            return 0;
-        if (!fmt.interlaced)
-            break;
-    }
-
-    return 1;
-}
-
-int sws_is_noop(const AVFrame *dst, const AVFrame *src)
-{
-    for (int field = 0; field < 2; field++) {
-        SwsFormat dst_fmt = ff_fmt_from_frame(dst, field);
-        SwsFormat src_fmt = ff_fmt_from_frame(src, field);
-        if (!ff_fmt_equal(&dst_fmt, &src_fmt))
-            return 0;
-        if (!dst_fmt.interlaced)
-            break;
-    }
-
-    return 1;
 }
