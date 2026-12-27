@@ -18,11 +18,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
-#include "libavutil/avassert.h"
-#include "libavutil/avstring.h"
-#include "libavutil/mem.h"
 #include "libavutil/pixdesc.h"
-#include "libavutil/tree.h"
 #include "libswscale/ops.h"
 #include "libswscale/format.h"
 
@@ -31,83 +27,44 @@
 #include <fcntl.h>
 #endif
 
-static int print_ops(SwsContext *const ctx, void *opaque, SwsOpList *ops)
+static int run_test(SwsContext *const ctx, AVFrame *frame,
+                    const AVPixFmtDescriptor *const src_desc,
+                    const AVPixFmtDescriptor *const dst_desc)
 {
-    av_log(opaque, AV_LOG_INFO, "%s -> %s:\n",
-           av_get_pix_fmt_name(ops->src.format),
-           av_get_pix_fmt_name(ops->dst.format));
+    /* Reuse ff_fmt_from_frame() to ensure correctly sanitized metadata */
+    frame->format = av_pix_fmt_desc_get_id(src_desc);
+    SwsFormat src = ff_fmt_from_frame(frame, 0);
+    frame->format = av_pix_fmt_desc_get_id(dst_desc);
+    SwsFormat dst = ff_fmt_from_frame(frame, 0);
+    bool incomplete = ff_infer_colors(&src.color, &dst.color);
 
-    if (ff_sws_op_list_is_noop(ops))
-        av_log(opaque, AV_LOG_INFO, "  (no-op)\n");
-    else
-        ff_sws_op_list_print(opaque, AV_LOG_INFO, AV_LOG_INFO, ops);
-
-    return 0;
-}
-
-static int cmp_str(const void *a, const void *b)
-{
-    return strcmp(a, b);
-}
-
-static int register_op(SwsContext *ctx, void *opaque, SwsOp *op)
-{
-    struct AVTreeNode **root = opaque;
-    AVBPrint bp;
-    char *desc;
-
-    /* Strip irrelevant constant data from some operations */
-    switch (op->op) {
-    case SWS_OP_LINEAR:
-        for (int i = 0; i < 4; i++) {
-            for (int j = 0; j < 5; j++)
-                op->lin.m[i][j] = (AVRational) { 0, 1 };
-        }
-        break;
-    case SWS_OP_SCALE:
-        op->scale.factor = (AVRational) { 0, 1 };
-        break;
-    case SWS_OP_MIN:
-    case SWS_OP_MAX:
-        for (int i = 0; i < 4; i++)
-            op->clamp.limit[i] = (AVRational) { 0, 1 };
-        break;
-    case SWS_OP_CLEAR:
-        for (int i = 0; i < 4; i++)
-            op->clear.value[i] = (AVRational) { 0, SWS_COMP_TEST(op->clear.mask, i) };
-        break;
-    case SWS_OP_DITHER:
-        /* Strip arbitrary offset */
-        for (int i = 0; i < 4; i++)
-            op->dither.y_offset[i] = op->dither.y_offset[i] >= 0 ? 0 : -1;
-        break;
-    }
-
-    av_bprint_init(&bp, 0, AV_BPRINT_SIZE_AUTOMATIC);
-    ff_sws_op_desc(&bp, op);
-    int ret = av_bprint_finalize(&bp, &desc);
-    if (ret < 0)
-        return ret;
-
-    struct AVTreeNode *node = av_tree_node_alloc();
-    if (!node) {
-        av_free(desc);
+    SwsOpList *ops = ff_sws_op_list_alloc();
+    if (!ops)
         return AVERROR(ENOMEM);
-    }
+    ops->src = src;
+    ops->dst = dst;
 
-    av_tree_insert(root, desc, cmp_str, &node);
-    if (node) {
-        av_free(node);
-        av_free(desc);
-    }
-    return ret;
-}
+    if (ff_sws_decode_pixfmt(ops, src.format) < 0)
+        goto fail;
+    if (ff_sws_decode_colors(ctx, SWS_PIXEL_F32, ops, &src, &incomplete) < 0)
+        goto fail;
+    if (ff_sws_encode_colors(ctx, SWS_PIXEL_F32, ops, &src, &dst, &incomplete) < 0)
+        goto fail;
+    if (ff_sws_encode_pixfmt(ops, dst.format) < 0)
+        goto fail;
 
-static int print_and_free_summary(void *opaque, void *key)
-{
-    char *desc = key;
-    av_log(opaque, AV_LOG_INFO, "%s\n", desc);
-    av_free(desc);
+    av_log(NULL, AV_LOG_INFO, "%s -> %s:\n",
+           av_get_pix_fmt_name(src.format), av_get_pix_fmt_name(dst.format));
+
+    ff_sws_op_list_optimize(ops);
+    if (ff_sws_op_list_is_noop(ops))
+        av_log(NULL, AV_LOG_INFO, "  (no-op)\n");
+    else
+        ff_sws_op_list_print(NULL, AV_LOG_INFO, AV_LOG_INFO, ops);
+
+fail:
+    /* silently skip unsupported formats */
+    ff_sws_op_list_free(&ops);
     return 0;
 }
 
@@ -115,23 +72,24 @@ static void log_stdout(void *avcl, int level, const char *fmt, va_list vl)
 {
     if (level != AV_LOG_INFO) {
         av_log_default_callback(avcl, level, fmt, vl);
-    } else if (av_log_get_level() >= AV_LOG_INFO) {
+    } else {
         vfprintf(stdout, fmt, vl);
     }
 }
 
 int main(int argc, char **argv)
 {
-    enum AVPixelFormat src_fmt = AV_PIX_FMT_NONE;
-    enum AVPixelFormat dst_fmt = AV_PIX_FMT_NONE;
-    bool summarize = false;
+    enum AVPixelFormat src_fmt_min = 0;
+    enum AVPixelFormat dst_fmt_min = 0;
+    enum AVPixelFormat src_fmt_max = AV_PIX_FMT_NB - 1;
+    enum AVPixelFormat dst_fmt_max = AV_PIX_FMT_NB - 1;
     int ret = 1;
 
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
 
-    for (int i = 1; i < argc; i++) {
+    for (int i = 1; i < argc; i += 2) {
         if (!strcmp(argv[i], "-help") || !strcmp(argv[i], "--help")) {
             fprintf(stderr,
                     "sws_ops [options...]\n"
@@ -141,38 +99,23 @@ int main(int argc, char **argv)
                     "       Only test the specified destination pixel format\n"
                     "   -src <pixfmt>\n"
                     "       Only test the specified source pixel format\n"
-                    "   -v <level>\n"
-                    "       Enable log verbosity at given level\n"
-                    "   -summarize\n"
-                    "       Summarize operation types, instead of printing op lists\n"
             );
             return 0;
         }
+        if (argv[i][0] != '-' || i + 1 == argc)
+            goto bad_option;
         if (!strcmp(argv[i], "-src")) {
-            if (i + 1 >= argc)
-                goto bad_option;
-            src_fmt = av_get_pix_fmt(argv[i + 1]);
-            if (src_fmt == AV_PIX_FMT_NONE) {
+            src_fmt_min = src_fmt_max = av_get_pix_fmt(argv[i + 1]);
+            if (src_fmt_min == AV_PIX_FMT_NONE) {
                 fprintf(stderr, "invalid pixel format %s\n", argv[i + 1]);
                 goto error;
             }
-            i++;
         } else if (!strcmp(argv[i], "-dst")) {
-            if (i + 1 >= argc)
-                goto bad_option;
-            dst_fmt = av_get_pix_fmt(argv[i + 1]);
-            if (dst_fmt == AV_PIX_FMT_NONE) {
+            dst_fmt_min = dst_fmt_max = av_get_pix_fmt(argv[i + 1]);
+            if (dst_fmt_min == AV_PIX_FMT_NONE) {
                 fprintf(stderr, "invalid pixel format %s\n", argv[i + 1]);
                 goto error;
             }
-            i++;
-        } else if (!strcmp(argv[i], "-v")) {
-            if (i + 1 >= argc)
-                goto bad_option;
-            av_log_set_level(atoi(argv[i + 1]));
-            i++;
-        } else if (!strcmp(argv[i], "-summarize")) {
-            summarize = true;
         } else {
 bad_option:
             fprintf(stderr, "bad option or argument missing (%s) see -help\n", argv[i]);
@@ -181,26 +124,29 @@ bad_option:
     }
 
     SwsContext *ctx = sws_alloc_context();
-    if (!ctx)
+    AVFrame *frame = av_frame_alloc();
+    if (!ctx || !frame)
         goto fail;
+    frame->width = frame->height = 16;
 
     av_log_set_callback(log_stdout);
-
-    if (summarize) {
-        struct AVTreeNode *root = NULL;
-        ret = ff_sws_enum_ops(ctx, &root, src_fmt, dst_fmt, register_op);
-        if (ret < 0)
-            goto fail;
-        av_tree_enumerate(root, NULL, NULL, print_and_free_summary);
-        av_tree_destroy(root);
-    } else {
-        ret = ff_sws_enum_op_lists(ctx, NULL, src_fmt, dst_fmt, print_ops);
-        if (ret < 0)
-            goto fail;
+    for (const AVPixFmtDescriptor *src = NULL; (src = av_pix_fmt_desc_next(src));) {
+        enum AVPixelFormat src_fmt = av_pix_fmt_desc_get_id(src);
+        if (src_fmt < src_fmt_min || src_fmt > src_fmt_max)
+            continue;
+        for (const AVPixFmtDescriptor *dst = NULL; (dst = av_pix_fmt_desc_next(dst));) {
+            enum AVPixelFormat dst_fmt = av_pix_fmt_desc_get_id(dst);
+            if (dst_fmt < dst_fmt_min || dst_fmt > dst_fmt_max)
+                continue;
+            int err = run_test(ctx, frame, src, dst);
+            if (err < 0)
+                goto fail;
+        }
     }
 
     ret = 0;
 fail:
+    av_frame_free(&frame);
     sws_free_context(&ctx);
     return ret;
 

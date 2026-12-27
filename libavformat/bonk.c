@@ -63,7 +63,8 @@ static int bonk_read_header(AVFormatContext *s)
         const int b = avio_r8(s->pb);
         if (!b) {
             uint32_t t;
-            ret = ffio_ensure_seekback(s->pb, 3);
+            int ret = ffio_ensure_seekback(s->pb, 3);
+
             if (ret < 0)
                 return ret;
 

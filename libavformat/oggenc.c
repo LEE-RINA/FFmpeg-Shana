@@ -201,8 +201,10 @@ static int ogg_buffer_page(AVFormatContext *s, OGGStreamContext *oggstream)
     OGGPageList **p = &ogg->page_list;
     OGGPageList *l = av_mallocz(sizeof(*l));
 
-    if (!l)
+    if (!l) {
+        ogg_reset_cur_page(oggstream);
         return AVERROR(ENOMEM);
+    }
     l->page = oggstream->page;
 
     oggstream->page.start_granule = ogg_granule_to_timestamp(oggstream, oggstream->page.granule);
@@ -274,12 +276,12 @@ static int ogg_buffer_data(AVFormatContext *s, AVStream *st,
             page->granule = granule;
 
         {
-            AVRational time_base = s->streams[page->stream_index]->time_base;
+            AVStream *st = s->streams[page->stream_index];
 
-            int64_t start = av_rescale_q(page->start_granule, time_base,
+            int64_t start = av_rescale_q(page->start_granule, st->time_base,
                                          AV_TIME_BASE_Q);
             int64_t next  = av_rescale_q(ogg_granule_to_timestamp(oggstream, page->granule),
-                                         time_base, AV_TIME_BASE_Q);
+                                         st->time_base, AV_TIME_BASE_Q);
 
             if (page->segments_count == 255) {
                 ogg_buffer_page(s, oggstream);

@@ -34,13 +34,13 @@ SECTION .text
 ;-----------------------------------------------------------------------------
 
 %macro YUV2YUVX_FUNC 0
-cglobal yuv2yuvX, 7, 7, 6+2*cpuflag(sse3), filter, filterSize, src, dest, dstW, dither, offset
+cglobal yuv2yuvX, 7, 7, 8, filter, filterSize, src, dest, dstW, dither, offset
 %if notcpuflag(sse3)
-%define movr movq
+%define movr mova
 %define unroll 1
 %else
 %define movr movdqu
-%define unroll 4
+%define unroll 2
 %endif
     movsxdifnidn         dstWq, dstWd
     movsxdifnidn         offsetq, offsetd
@@ -54,10 +54,9 @@ cglobal yuv2yuvX, 7, 7, 6+2*cpuflag(sse3), filter, filterSize, src, dest, dstW, 
     jz                   .offset
 
     ; offset != 0 path.
-%if notcpuflag(avx2)
-    punpcklqdq           m3, m3
-%endif
-    psrldq               m3, 3
+    psrlq                m5, m3, 0x18
+    psllq                m3, m3, 0x28
+    por                  m3, m3, m5
 
 .offset:
     add offsetq, srcq
@@ -68,14 +67,14 @@ cglobal yuv2yuvX, 7, 7, 6+2*cpuflag(sse3), filter, filterSize, src, dest, dstW, 
     mov                  srcq, [filterSizeq]
     punpcklbw            m3, m0
     psllw                m1, m1, 3
-    paddw                m1, m3
-    psraw                m1, 4
+    paddw                m3, m3, m1
+    psraw                m7, m3, 4
 .outerloop:
-    mova                 m3, m1
+    mova                 m4, m7
+    mova                 m3, m7
 %if cpuflag(sse3)
-    mova                 m4, m1
-    mova                 m6, m1
-    mova                 m7, m1
+    mova                 m6, m7
+    mova                 m1, m7
 %endif
 .loop:
 %if cpuflag(avx2)
@@ -83,37 +82,31 @@ cglobal yuv2yuvX, 7, 7, 6+2*cpuflag(sse3), filter, filterSize, src, dest, dstW, 
 %elif cpuflag(sse3)
     movddup              m0, [filterSizeq + 8]
 %else
-    movq                 m0, [filterSizeq + 8]
-    punpcklqdq           m0, m0
+    mova                 m0, [filterSizeq + 8]
 %endif
-
-%if cpuflag(sse3)
     pmulhw               m2, m0, [srcq + offsetq * 2]
     pmulhw               m5, m0, [srcq + offsetq * 2 + mmsize]
     paddw                m3, m3, m2
     paddw                m4, m4, m5
+%if cpuflag(sse3)
     pmulhw               m2, m0, [srcq + offsetq * 2 + 2 * mmsize]
     pmulhw               m5, m0, [srcq + offsetq * 2 + 3 * mmsize]
     paddw                m6, m6, m2
-    paddw                m7, m7, m5
-%else
-    movu                 m2, [srcq + offsetq * 2]
-    pmulhw               m2, m0
-    paddw                m3, m2
+    paddw                m1, m1, m5
 %endif
     add                  filterSizeq, 0x10
     mov                  srcq, [filterSizeq]
     test                 srcq, srcq
     jnz                  .loop
     psraw                m3, m3, 3
-%if cpuflag(sse3)
     psraw                m4, m4, 3
+%if cpuflag(sse3)
     psraw                m6, m6, 3
-    psraw                m7, m7, 3
+    psraw                m1, m1, 3
+%endif
     packuswb             m3, m3, m4
-    packuswb             m6, m6, m7
-%else
-    packuswb             m3, m3
+%if cpuflag(sse3)
+    packuswb             m6, m6, m1
 %endif
     mov                  srcq, [filterq]
 %if cpuflag(avx2)
@@ -124,14 +117,14 @@ cglobal yuv2yuvX, 7, 7, 6+2*cpuflag(sse3), filter, filterSize, src, dest, dstW, 
 %if cpuflag(sse3)
     movr                 [destq + offsetq + mmsize], m6
 %endif
-    add                  offsetq, mmsize / 2 * unroll
+    add                  offsetq, mmsize * unroll
     mov                  filterSizeq, filterq
     cmp                  offsetq, dstWq
     jb                  .outerloop
     RET
 %endmacro
 
-INIT_XMM sse2
+INIT_MMX mmxext
 YUV2YUVX_FUNC
 INIT_XMM sse3
 YUV2YUVX_FUNC

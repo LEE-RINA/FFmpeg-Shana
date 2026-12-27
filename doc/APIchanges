@@ -2,36 +2,9 @@ The last version increases of all libraries were on 2025-03-28
 
 API changes, most recent first:
 
-2026-05-12 - xxxxxxxxxx - lavu 60.31.100 - frame.h
-Add IAMF frame side data types to enum AVFrameSideDataType:
-- AV_FRAME_DATA_IAMF_MIX_GAIN_PARAM
-- AV_FRAME_DATA_IAMF_DEMIXING_INFO_PARAM
-- AV_FRAME_DATA_IAMF_RECON_GAIN_INFO_PARAM
-
-2026-05-05 - xxxxxxxxxxx - lavf 62.15.100 - avformat.h
-  Add av_program_copy().
-
-2026-05-05 - xxxxxxxxxxx - lavf 62.14.100 - avformat.h
-  Add av_program_add_stream_index2().
-
-2026-04-14 - 7faa6ee2aa - lavc 62.30.100 - packet.h
-  Add AV_PKT_DATA_DYNAMIC_HDR_SMPTE_2094_APP5 side data type.
-
-2026-04-09 - 6ba6db4f19 - lavu 60.30.100 - hdr_dynamic_metadata.h frame.h
-  Add AVDynamicHDRSmpte2094App5 struct and functions.
-  Add AV_FRAME_DATA_DYNAMIC_HDR_SMPTE_2094_APP5 side data type.
-
-2026-03-14 - xxxxxxxxxx - lavu 60.29.100 - hwcontext_vulkan.h
+2026-03-14 - xxxxxxxxxx - lavu 60.26.100 - hwcontext_vulkan.h
   Deprecate AVVulkanDeviceContext.lock_queue and
   AVVulkanDeviceContext.unlock_queue without replacement.
-
-2026-03-12 - xxxxxxxxxx - lsws 9.7.100 - swscale.h
-  Add enum SwsScaler, and SwsContext.scaler/scaler_sub.
-
-2026-03-11 - 910000fe59d - lavu 60.28.100 - hwcontext_amf.h
-  Add av_amf_display_mastering_meta_to_hdrmeta(), av_amf_light_metadata_to_hdrmeta().
-  Add av_amf_extract_hdr_metadata(), av_amf_attach_hdr_metadata().
-  Add av_amf_get_color_profile().
 
 2026-03-07 - c23d56b173a - lavc 62.26.100 - codec_desc.h
   Add AV_CODEC_PROP_ENHANCEMENT.

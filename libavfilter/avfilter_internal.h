@@ -29,21 +29,22 @@
 
 #include "avfilter.h"
 #include "filters.h"
-#include "framepool.h"
 #include "framequeue.h"
 
 typedef struct FilterLinkInternal {
     FilterLink l;
 
-    /**
-     * Pool of frames used for allocations.
-     */
-    FFFramePool frame_pool;
+    struct FFFramePool *frame_pool;
 
     /**
      * Queue of frames waiting to be filtered.
      */
     FFFrameQueue fifo;
+
+    /**
+     * Format and size of the video frames the link was configured with.
+     */
+    int cfg_format, cfg_w, cfg_h;
 
     /**
      * If set, the source filter can not generate a frame as is.

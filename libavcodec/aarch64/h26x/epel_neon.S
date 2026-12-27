@@ -1276,7 +1276,6 @@ function ff_hevc_put_hevc_epel_bi_v32_8_neon, export=1
 endfunc
 
 function ff_hevc_put_hevc_epel_bi_v48_8_neon, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x4, x5, [sp, #-64]!
         stp             x2, x3, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -1293,12 +1292,10 @@ function ff_hevc_put_hevc_epel_bi_v48_8_neon, export=1
         bl              X(ff_hevc_put_hevc_epel_bi_v24_8_neon)
         ldr             x30, [sp, #8]
         add             sp, sp, #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_hevc_put_hevc_epel_bi_v64_8_neon, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x4, x5, [sp, #-64]!
         stp             x2, x3, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -1315,7 +1312,6 @@ function ff_hevc_put_hevc_epel_bi_v64_8_neon, export=1
         bl              X(ff_hevc_put_hevc_epel_bi_v32_8_neon)
         ldr             x30, [sp, #8]
         add             sp, sp, #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
@@ -1748,398 +1744,6 @@ function ff_hevc_put_hevc_epel_uni_v64_8_neon, export=1
         ret
 endfunc
 
-// epel_uni_h: horizontal EPEL filter with output to uint8_t
-// void put_hevc_epel_uni_h(uint8_t *dst, ptrdiff_t dststride,
-//                          const uint8_t *src, ptrdiff_t srcstride,
-//                          int height, intptr_t mx, intptr_t my, int width)
-// x0: dst, x1: dststride, x2: src, x3: srcstride, w4: height, x5: mx
-
-.macro EPEL_UNI_H_HEADER
-        movrel          x7, epel_filters
-        add             x7, x7, x5, lsl #2
-        ld1r            {v30.4s}, [x7]
-        sxtl            v0.8h, v30.8b
-        sub             x2, x2, #1
-.endm
-
-function ff_hevc_put_hevc_epel_uni_h4_8_neon, export=1
-        EPEL_UNI_H_HEADER
-1:      ld1             {v4.8b}, [x2], x3
-        subs            w4, w4, #1
-        uxtl            v4.8h, v4.8b
-        ext             v5.16b, v4.16b, v4.16b, #2
-        ext             v6.16b, v4.16b, v4.16b, #4
-        ext             v7.16b, v4.16b, v4.16b, #6
-        mul             v16.4h, v4.4h, v0.h[0]
-        mla             v16.4h, v5.4h, v0.h[1]
-        mla             v16.4h, v6.4h, v0.h[2]
-        mla             v16.4h, v7.4h, v0.h[3]
-        sqrshrun        v16.8b, v16.8h, #6
-        st1             {v16.s}[0], [x0], x1
-        b.ne            1b
-        ret
-endfunc
-
-function ff_hevc_put_hevc_epel_uni_h6_8_neon, export=1
-        EPEL_UNI_H_HEADER
-1:      ld1             {v3.16b}, [x2], x3
-        subs            w4, w4, #1
-        uxtl2           v4.8h, v3.16b
-        uxtl            v3.8h, v3.8b
-        ext             v5.16b, v3.16b, v4.16b, #2
-        ext             v6.16b, v3.16b, v4.16b, #4
-        ext             v7.16b, v3.16b, v4.16b, #6
-        mul             v16.8h, v3.8h, v0.h[0]
-        mla             v16.8h, v5.8h, v0.h[1]
-        mla             v16.8h, v6.8h, v0.h[2]
-        mla             v16.8h, v7.8h, v0.h[3]
-        sqrshrun        v16.8b, v16.8h, #6
-        add             x7, x0, #4
-        st1             {v16.s}[0], [x0], x1
-        st1             {v16.h}[2], [x7]
-        b.ne            1b
-        ret
-endfunc
-
-function ff_hevc_put_hevc_epel_uni_h8_8_neon, export=1
-        EPEL_UNI_H_HEADER
-1:      ld1             {v3.16b}, [x2], x3
-        subs            w4, w4, #1
-        uxtl2           v4.8h, v3.16b
-        uxtl            v3.8h, v3.8b
-        ext             v5.16b, v3.16b, v4.16b, #2
-        ext             v6.16b, v3.16b, v4.16b, #4
-        ext             v7.16b, v3.16b, v4.16b, #6
-        mul             v16.8h, v3.8h, v0.h[0]
-        mla             v16.8h, v5.8h, v0.h[1]
-        mla             v16.8h, v6.8h, v0.h[2]
-        mla             v16.8h, v7.8h, v0.h[3]
-        sqrshrun        v16.8b, v16.8h, #6
-        st1             {v16.8b}, [x0], x1
-        b.ne            1b
-        ret
-endfunc
-
-function ff_hevc_put_hevc_epel_uni_h12_8_neon, export=1
-        EPEL_UNI_H_HEADER
-1:      ld1             {v3.16b}, [x2], x3
-        subs            w4, w4, #1
-        uxtl2           v4.8h, v3.16b
-        uxtl            v3.8h, v3.8b
-        ext             v5.16b, v3.16b, v4.16b, #2
-        ext             v6.16b, v3.16b, v4.16b, #4
-        ext             v7.16b, v3.16b, v4.16b, #6
-        ext             v20.16b, v4.16b, v4.16b, #2
-        ext             v21.16b, v4.16b, v4.16b, #4
-        ext             v22.16b, v4.16b, v4.16b, #6
-        mul             v16.8h, v3.8h, v0.h[0]
-        mla             v16.8h, v5.8h, v0.h[1]
-        mla             v16.8h, v6.8h, v0.h[2]
-        mla             v16.8h, v7.8h, v0.h[3]
-        mul             v17.4h, v4.4h, v0.h[0]
-        mla             v17.4h, v20.4h, v0.h[1]
-        mla             v17.4h, v21.4h, v0.h[2]
-        mla             v17.4h, v22.4h, v0.h[3]
-        sqrshrun        v16.8b, v16.8h, #6
-        sqrshrun        v17.8b, v17.8h, #6
-        add             x7, x0, #8
-        st1             {v16.8b}, [x0], x1
-        st1             {v17.s}[0], [x7]
-        b.ne            1b
-        ret
-endfunc
-
-function ff_hevc_put_hevc_epel_uni_h16_8_neon, export=1
-        EPEL_UNI_H_HEADER
-1:      ld1             {v2.16b, v3.16b}, [x2], x3
-        subs            w4, w4, #1
-        uxtl            v4.8h, v2.8b
-        uxtl2           v5.8h, v2.16b
-        uxtl            v6.8h, v3.8b
-        ext             v16.16b, v4.16b, v5.16b, #2
-        ext             v17.16b, v4.16b, v5.16b, #4
-        ext             v18.16b, v4.16b, v5.16b, #6
-        ext             v19.16b, v5.16b, v6.16b, #2
-        ext             v20.16b, v5.16b, v6.16b, #4
-        ext             v21.16b, v5.16b, v6.16b, #6
-        mul             v22.8h, v4.8h, v0.h[0]
-        mla             v22.8h, v16.8h, v0.h[1]
-        mla             v22.8h, v17.8h, v0.h[2]
-        mla             v22.8h, v18.8h, v0.h[3]
-        mul             v23.8h, v5.8h, v0.h[0]
-        mla             v23.8h, v19.8h, v0.h[1]
-        mla             v23.8h, v20.8h, v0.h[2]
-        mla             v23.8h, v21.8h, v0.h[3]
-        sqrshrun        v22.8b, v22.8h, #6
-        sqrshrun2       v22.16b, v23.8h, #6
-        st1             {v22.16b}, [x0], x1
-        b.ne            1b
-        ret
-endfunc
-
-function ff_hevc_put_hevc_epel_uni_h24_8_neon, export=1
-        EPEL_UNI_H_HEADER
-1:      ld1             {v1.16b, v2.16b}, [x2], x3
-        subs            w4, w4, #1
-        uxtl            v3.8h, v1.8b
-        uxtl2           v4.8h, v1.16b
-        uxtl            v5.8h, v2.8b
-        uxtl2           v6.8h, v2.16b
-        // First 8 pixels
-        ext             v16.16b, v3.16b, v4.16b, #2
-        ext             v17.16b, v3.16b, v4.16b, #4
-        ext             v18.16b, v3.16b, v4.16b, #6
-        mul             v22.8h, v3.8h, v0.h[0]
-        mla             v22.8h, v16.8h, v0.h[1]
-        mla             v22.8h, v17.8h, v0.h[2]
-        mla             v22.8h, v18.8h, v0.h[3]
-        // Second 8 pixels
-        ext             v16.16b, v4.16b, v5.16b, #2
-        ext             v17.16b, v4.16b, v5.16b, #4
-        ext             v18.16b, v4.16b, v5.16b, #6
-        mul             v23.8h, v4.8h, v0.h[0]
-        mla             v23.8h, v16.8h, v0.h[1]
-        mla             v23.8h, v17.8h, v0.h[2]
-        mla             v23.8h, v18.8h, v0.h[3]
-        // Third 8 pixels
-        ext             v16.16b, v5.16b, v6.16b, #2
-        ext             v17.16b, v5.16b, v6.16b, #4
-        ext             v18.16b, v5.16b, v6.16b, #6
-        mul             v24.8h, v5.8h, v0.h[0]
-        mla             v24.8h, v16.8h, v0.h[1]
-        mla             v24.8h, v17.8h, v0.h[2]
-        mla             v24.8h, v18.8h, v0.h[3]
-        sqrshrun        v22.8b, v22.8h, #6
-        sqrshrun2       v22.16b, v23.8h, #6
-        sqrshrun        v23.8b, v24.8h, #6
-        add             x7, x0, #16
-        st1             {v22.16b}, [x0], x1
-        st1             {v23.8b}, [x7]
-        b.ne            1b
-        ret
-endfunc
-
-function ff_hevc_put_hevc_epel_uni_h32_8_neon, export=1
-        EPEL_UNI_H_HEADER
-1:      ld1             {v1.16b, v2.16b, v3.16b}, [x2], x3
-        subs            w4, w4, #1
-        uxtl            v4.8h, v1.8b
-        uxtl2           v5.8h, v1.16b
-        uxtl            v6.8h, v2.8b
-        uxtl2           v7.8h, v2.16b
-        uxtl            v26.8h, v3.8b
-        // First 8 pixels
-        ext             v16.16b, v4.16b, v5.16b, #2
-        ext             v17.16b, v4.16b, v5.16b, #4
-        ext             v18.16b, v4.16b, v5.16b, #6
-        mul             v22.8h, v4.8h, v0.h[0]
-        mla             v22.8h, v16.8h, v0.h[1]
-        mla             v22.8h, v17.8h, v0.h[2]
-        mla             v22.8h, v18.8h, v0.h[3]
-        // Second 8 pixels
-        ext             v16.16b, v5.16b, v6.16b, #2
-        ext             v17.16b, v5.16b, v6.16b, #4
-        ext             v18.16b, v5.16b, v6.16b, #6
-        mul             v23.8h, v5.8h, v0.h[0]
-        mla             v23.8h, v16.8h, v0.h[1]
-        mla             v23.8h, v17.8h, v0.h[2]
-        mla             v23.8h, v18.8h, v0.h[3]
-        // Third 8 pixels
-        ext             v16.16b, v6.16b, v7.16b, #2
-        ext             v17.16b, v6.16b, v7.16b, #4
-        ext             v18.16b, v6.16b, v7.16b, #6
-        mul             v24.8h, v6.8h, v0.h[0]
-        mla             v24.8h, v16.8h, v0.h[1]
-        mla             v24.8h, v17.8h, v0.h[2]
-        mla             v24.8h, v18.8h, v0.h[3]
-        // Fourth 8 pixels
-        ext             v16.16b, v7.16b, v26.16b, #2
-        ext             v17.16b, v7.16b, v26.16b, #4
-        ext             v18.16b, v7.16b, v26.16b, #6
-        mul             v25.8h, v7.8h, v0.h[0]
-        mla             v25.8h, v16.8h, v0.h[1]
-        mla             v25.8h, v17.8h, v0.h[2]
-        mla             v25.8h, v18.8h, v0.h[3]
-        sqrshrun        v22.8b, v22.8h, #6
-        sqrshrun2       v22.16b, v23.8h, #6
-        sqrshrun        v23.8b, v24.8h, #6
-        sqrshrun2       v23.16b, v25.8h, #6
-        st1             {v22.16b, v23.16b}, [x0], x1
-        b.ne            1b
-        ret
-endfunc
-
-function ff_hevc_put_hevc_epel_uni_h48_8_neon, export=1
-        EPEL_UNI_H_HEADER
-        sub             sp, sp, #32
-        st1             {v8.16b, v9.16b}, [sp]
-1:      ld1             {v1.16b, v2.16b, v3.16b}, [x2]
-        add             x7, x2, #48
-        ld1             {v26.8b}, [x7]
-        add             x2, x2, x3
-        subs            w4, w4, #1
-        uxtl            v4.8h, v1.8b
-        uxtl2           v5.8h, v1.16b
-        uxtl            v6.8h, v2.8b
-        uxtl2           v7.8h, v2.16b
-        uxtl            v8.8h, v3.8b
-        uxtl2           v9.8h, v3.16b
-        uxtl            v27.8h, v26.8b
-        // First 8 pixels
-        ext             v16.16b, v4.16b, v5.16b, #2
-        ext             v17.16b, v4.16b, v5.16b, #4
-        ext             v18.16b, v4.16b, v5.16b, #6
-        mul             v22.8h, v4.8h, v0.h[0]
-        mla             v22.8h, v16.8h, v0.h[1]
-        mla             v22.8h, v17.8h, v0.h[2]
-        mla             v22.8h, v18.8h, v0.h[3]
-        // Second 8 pixels
-        ext             v16.16b, v5.16b, v6.16b, #2
-        ext             v17.16b, v5.16b, v6.16b, #4
-        ext             v18.16b, v5.16b, v6.16b, #6
-        mul             v23.8h, v5.8h, v0.h[0]
-        mla             v23.8h, v16.8h, v0.h[1]
-        mla             v23.8h, v17.8h, v0.h[2]
-        mla             v23.8h, v18.8h, v0.h[3]
-        // Third 8 pixels
-        ext             v16.16b, v6.16b, v7.16b, #2
-        ext             v17.16b, v6.16b, v7.16b, #4
-        ext             v18.16b, v6.16b, v7.16b, #6
-        mul             v24.8h, v6.8h, v0.h[0]
-        mla             v24.8h, v16.8h, v0.h[1]
-        mla             v24.8h, v17.8h, v0.h[2]
-        mla             v24.8h, v18.8h, v0.h[3]
-        // Fourth 8 pixels
-        ext             v16.16b, v7.16b, v8.16b, #2
-        ext             v17.16b, v7.16b, v8.16b, #4
-        ext             v18.16b, v7.16b, v8.16b, #6
-        mul             v25.8h, v7.8h, v0.h[0]
-        mla             v25.8h, v16.8h, v0.h[1]
-        mla             v25.8h, v17.8h, v0.h[2]
-        mla             v25.8h, v18.8h, v0.h[3]
-        // Fifth 8 pixels
-        ext             v16.16b, v8.16b, v9.16b, #2
-        ext             v17.16b, v8.16b, v9.16b, #4
-        ext             v18.16b, v8.16b, v9.16b, #6
-        mul             v28.8h, v8.8h, v0.h[0]
-        mla             v28.8h, v16.8h, v0.h[1]
-        mla             v28.8h, v17.8h, v0.h[2]
-        mla             v28.8h, v18.8h, v0.h[3]
-        // Sixth 8 pixels
-        ext             v16.16b, v9.16b, v27.16b, #2
-        ext             v17.16b, v9.16b, v27.16b, #4
-        ext             v18.16b, v9.16b, v27.16b, #6
-        mul             v29.8h, v9.8h, v0.h[0]
-        mla             v29.8h, v16.8h, v0.h[1]
-        mla             v29.8h, v17.8h, v0.h[2]
-        mla             v29.8h, v18.8h, v0.h[3]
-        sqrshrun        v22.8b, v22.8h, #6
-        sqrshrun2       v22.16b, v23.8h, #6
-        sqrshrun        v23.8b, v24.8h, #6
-        sqrshrun2       v23.16b, v25.8h, #6
-        sqrshrun        v24.8b, v28.8h, #6
-        sqrshrun2       v24.16b, v29.8h, #6
-        st1             {v22.16b, v23.16b, v24.16b}, [x0], x1
-        b.ne            1b
-        ld1             {v8.16b, v9.16b}, [sp], #32
-        ret
-endfunc
-
-function ff_hevc_put_hevc_epel_uni_h64_8_neon, export=1
-        EPEL_UNI_H_HEADER
-        sub             sp, sp, #64
-        st1             {v8.16b, v9.16b, v10.16b, v11.16b}, [sp]
-1:      add             x7, x2, #48
-        ld1             {v1.16b, v2.16b, v3.16b}, [x2]
-        ld1             {v26.16b, v27.16b}, [x7]
-        add             x2, x2, x3
-        subs            w4, w4, #1
-        uxtl            v4.8h, v1.8b
-        uxtl2           v5.8h, v1.16b
-        uxtl            v6.8h, v2.8b
-        uxtl2           v7.8h, v2.16b
-        uxtl            v8.8h, v3.8b
-        uxtl2           v9.8h, v3.16b
-        uxtl            v10.8h, v26.8b
-        uxtl2           v11.8h, v26.16b
-        uxtl            v28.8h, v27.8b
-        // First 8 pixels
-        ext             v16.16b, v4.16b, v5.16b, #2
-        ext             v17.16b, v4.16b, v5.16b, #4
-        ext             v18.16b, v4.16b, v5.16b, #6
-        mul             v22.8h, v4.8h, v0.h[0]
-        mla             v22.8h, v16.8h, v0.h[1]
-        mla             v22.8h, v17.8h, v0.h[2]
-        mla             v22.8h, v18.8h, v0.h[3]
-        // Second 8 pixels
-        ext             v16.16b, v5.16b, v6.16b, #2
-        ext             v17.16b, v5.16b, v6.16b, #4
-        ext             v18.16b, v5.16b, v6.16b, #6
-        mul             v23.8h, v5.8h, v0.h[0]
-        mla             v23.8h, v16.8h, v0.h[1]
-        mla             v23.8h, v17.8h, v0.h[2]
-        mla             v23.8h, v18.8h, v0.h[3]
-        // Third 8 pixels
-        ext             v16.16b, v6.16b, v7.16b, #2
-        ext             v17.16b, v6.16b, v7.16b, #4
-        ext             v18.16b, v6.16b, v7.16b, #6
-        mul             v24.8h, v6.8h, v0.h[0]
-        mla             v24.8h, v16.8h, v0.h[1]
-        mla             v24.8h, v17.8h, v0.h[2]
-        mla             v24.8h, v18.8h, v0.h[3]
-        // Fourth 8 pixels
-        ext             v16.16b, v7.16b, v8.16b, #2
-        ext             v17.16b, v7.16b, v8.16b, #4
-        ext             v18.16b, v7.16b, v8.16b, #6
-        mul             v25.8h, v7.8h, v0.h[0]
-        mla             v25.8h, v16.8h, v0.h[1]
-        mla             v25.8h, v17.8h, v0.h[2]
-        mla             v25.8h, v18.8h, v0.h[3]
-        sqrshrun        v22.8b, v22.8h, #6
-        sqrshrun2       v22.16b, v23.8h, #6
-        sqrshrun        v23.8b, v24.8h, #6
-        sqrshrun2       v23.16b, v25.8h, #6
-        // Fifth 8 pixels
-        ext             v16.16b, v8.16b, v9.16b, #2
-        ext             v17.16b, v8.16b, v9.16b, #4
-        ext             v18.16b, v8.16b, v9.16b, #6
-        mul             v24.8h, v8.8h, v0.h[0]
-        mla             v24.8h, v16.8h, v0.h[1]
-        mla             v24.8h, v17.8h, v0.h[2]
-        mla             v24.8h, v18.8h, v0.h[3]
-        // Sixth 8 pixels
-        ext             v16.16b, v9.16b, v10.16b, #2
-        ext             v17.16b, v9.16b, v10.16b, #4
-        ext             v18.16b, v9.16b, v10.16b, #6
-        mul             v25.8h, v9.8h, v0.h[0]
-        mla             v25.8h, v16.8h, v0.h[1]
-        mla             v25.8h, v17.8h, v0.h[2]
-        mla             v25.8h, v18.8h, v0.h[3]
-        // Seventh 8 pixels
-        ext             v16.16b, v10.16b, v11.16b, #2
-        ext             v17.16b, v10.16b, v11.16b, #4
-        ext             v18.16b, v10.16b, v11.16b, #6
-        mul             v26.8h, v10.8h, v0.h[0]
-        mla             v26.8h, v16.8h, v0.h[1]
-        mla             v26.8h, v17.8h, v0.h[2]
-        mla             v26.8h, v18.8h, v0.h[3]
-        // Eighth 8 pixels
-        ext             v16.16b, v11.16b, v28.16b, #2
-        ext             v17.16b, v11.16b, v28.16b, #4
-        ext             v18.16b, v11.16b, v28.16b, #6
-        mul             v27.8h, v11.8h, v0.h[0]
-        mla             v27.8h, v16.8h, v0.h[1]
-        mla             v27.8h, v17.8h, v0.h[2]
-        mla             v27.8h, v18.8h, v0.h[3]
-        sqrshrun        v24.8b, v24.8h, #6
-        sqrshrun2       v24.16b, v25.8h, #6
-        sqrshrun        v25.8b, v26.8h, #6
-        sqrshrun2       v25.16b, v27.8h, #6
-        st1             {v22.16b, v23.16b, v24.16b, v25.16b}, [x0], x1
-        b.ne            1b
-        ld1             {v8.16b, v9.16b, v10.16b, v11.16b}, [sp], #64
-        ret
-endfunc
 
 .macro EPEL_H_HEADER
         movrel          x5, epel_filters
@@ -3220,7 +2824,6 @@ function ff_hevc_put_hevc_epel_hv4_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3229,7 +2832,6 @@ function ff_hevc_put_hevc_epel_hv4_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_h4_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_hv4_8_end_neon
 endfunc
 
@@ -3237,7 +2839,6 @@ function ff_vvc_put_epel_hv4_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #8
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3246,7 +2847,6 @@ function ff_vvc_put_epel_hv4_8_\suffix, export=1
         bl              X(ff_vvc_put_epel_h4_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               vvc_put_epel_hv4_8_end_neon
 endfunc
 
@@ -3254,7 +2854,6 @@ function ff_hevc_put_hevc_epel_hv6_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3263,7 +2862,6 @@ function ff_hevc_put_hevc_epel_hv6_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_h6_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_hv6_8_end_neon
 endfunc
 
@@ -3271,7 +2869,6 @@ function ff_hevc_put_hevc_epel_hv8_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3280,7 +2877,6 @@ function ff_hevc_put_hevc_epel_hv8_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_h8_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_hv8_8_end_neon
 endfunc
 
@@ -3288,7 +2884,6 @@ function ff_vvc_put_epel_hv8_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #8
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3297,7 +2892,6 @@ function ff_vvc_put_epel_hv8_8_\suffix, export=1
         bl              X(ff_vvc_put_epel_h8_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               vvc_put_epel_hv8_8_end_neon
 endfunc
 
@@ -3305,7 +2899,6 @@ function ff_hevc_put_hevc_epel_hv12_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3314,7 +2907,6 @@ function ff_hevc_put_hevc_epel_hv12_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_h12_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_hv12_8_end_neon
 endfunc
 
@@ -3322,7 +2914,6 @@ function ff_hevc_put_hevc_epel_hv16_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3331,7 +2922,6 @@ function ff_hevc_put_hevc_epel_hv16_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_h16_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_hv16_8_end_neon
 endfunc
 
@@ -3339,7 +2929,6 @@ function ff_vvc_put_epel_hv16_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #8
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3348,7 +2937,6 @@ function ff_vvc_put_epel_hv16_8_\suffix, export=1
         bl              X(ff_vvc_put_epel_h16_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               vvc_put_epel_hv16_8_end_neon
 endfunc
 
@@ -3356,7 +2944,6 @@ function ff_hevc_put_hevc_epel_hv24_8_\suffix, export=1
         add             w10, w3, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x30, [sp, #-32]!
         stp             x0, x3, [sp, #16]
         add             x0, sp, #32
@@ -3365,12 +2952,10 @@ function ff_hevc_put_hevc_epel_hv24_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_h24_8_\suffix)
         ldp             x0, x3, [sp, #16]
         ldp             x5, x30, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_hv24_8_end_neon
 endfunc
 
 function ff_hevc_put_hevc_epel_hv32_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x4, x5, [sp, #-64]!
         stp             x2, x3, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3385,12 +2970,10 @@ function ff_hevc_put_hevc_epel_hv32_8_\suffix, export=1
         mov             x6, #16
         bl              X(ff_hevc_put_hevc_epel_hv16_8_\suffix)
         ldr             x30, [sp], #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_vvc_put_epel_hv32_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x4, x5, [sp, #-64]!
         stp             x2, x3, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3405,12 +2988,10 @@ function ff_vvc_put_epel_hv32_8_\suffix, export=1
         mov             x6, #16
         bl              X(ff_vvc_put_epel_hv16_8_\suffix)
         ldr             x30, [sp], #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_hevc_put_hevc_epel_hv48_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x4, x5, [sp, #-64]!
         stp             x2, x3, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3425,12 +3006,10 @@ function ff_hevc_put_hevc_epel_hv48_8_\suffix, export=1
         mov             x6, #24
         bl              X(ff_hevc_put_hevc_epel_hv24_8_\suffix)
         ldr             x30, [sp], #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_hevc_put_hevc_epel_hv64_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x4, x5, [sp, #-64]!
         stp             x2, x3, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3459,12 +3038,10 @@ function ff_hevc_put_hevc_epel_hv64_8_\suffix, export=1
         mov             x6, #16
         bl              X(ff_hevc_put_hevc_epel_hv16_8_\suffix)
         ldr             x30, [sp], #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_vvc_put_epel_hv64_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x4, x5, [sp, #-64]!
         stp             x2, x3, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3479,12 +3056,10 @@ function ff_vvc_put_epel_hv64_8_\suffix, export=1
         mov             x6, #32
         bl              X(ff_vvc_put_epel_hv32_8_\suffix)
         ldr             x30, [sp], #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_vvc_put_epel_hv128_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x4, x5, [sp, #-64]!
         stp             x2, x3, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3499,7 +3074,6 @@ function ff_vvc_put_epel_hv128_8_\suffix, export=1
         mov             x6, #64
         bl              X(ff_vvc_put_epel_hv64_8_\suffix)
         ldr             x30, [sp], #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
@@ -3640,7 +3214,6 @@ function ff_hevc_put_hevc_epel_uni_hv4_8_\suffix, export=1
         add             w10, w4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3653,7 +3226,6 @@ function ff_hevc_put_hevc_epel_uni_hv4_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_hv4_8_end_neon
 endfunc
 
@@ -3661,7 +3233,6 @@ function ff_hevc_put_hevc_epel_uni_hv6_8_\suffix, export=1
         add             w10, w4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3674,7 +3245,6 @@ function ff_hevc_put_hevc_epel_uni_hv6_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_hv6_8_end_neon
 endfunc
 
@@ -3682,7 +3252,6 @@ function ff_hevc_put_hevc_epel_uni_hv8_8_\suffix, export=1
         add             w10, w4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3695,7 +3264,6 @@ function ff_hevc_put_hevc_epel_uni_hv8_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_hv8_8_end_neon
 endfunc
 
@@ -3703,7 +3271,6 @@ function ff_hevc_put_hevc_epel_uni_hv12_8_\suffix, export=1
         add             w10, w4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3716,7 +3283,6 @@ function ff_hevc_put_hevc_epel_uni_hv12_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_hv12_8_end_neon
 endfunc
 
@@ -3724,7 +3290,6 @@ function ff_hevc_put_hevc_epel_uni_hv16_8_\suffix, export=1
         add             w10, w4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3737,7 +3302,6 @@ function ff_hevc_put_hevc_epel_uni_hv16_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_hv16_8_end_neon
 endfunc
 
@@ -3745,7 +3309,6 @@ function ff_hevc_put_hevc_epel_uni_hv24_8_\suffix, export=1
         add             w10, w4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -3758,12 +3321,10 @@ function ff_hevc_put_hevc_epel_uni_hv24_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_hv24_8_end_neon
 endfunc
 
 function ff_hevc_put_hevc_epel_uni_hv32_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x6, [sp, #-64]!
         stp             x3, x4, [sp, #16]
         stp             x1, x2, [sp, #32]
@@ -3780,12 +3341,10 @@ function ff_hevc_put_hevc_epel_uni_hv32_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_uni_hv16_8_\suffix)
         ldr             x30, [sp, #56]
         add             sp, sp, #64
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_hevc_put_hevc_epel_uni_hv48_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x6, [sp, #-64]!
         stp             x3, x4, [sp, #16]
         stp             x1, x2, [sp, #32]
@@ -3802,12 +3361,10 @@ function ff_hevc_put_hevc_epel_uni_hv48_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_uni_hv24_8_\suffix)
         ldr             x30, [sp, #56]
         add             sp, sp, #64
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_hevc_put_hevc_epel_uni_hv64_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x5, x6, [sp, #-64]!
         stp             x3, x4, [sp, #16]
         stp             x1, x2, [sp, #32]
@@ -3840,7 +3397,6 @@ function ff_hevc_put_hevc_epel_uni_hv64_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_uni_hv16_8_\suffix)
         ldr             x30, [sp, #56]
         add             sp, sp, #64
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 .endm
@@ -4646,7 +4202,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv4_8_\suffix, export=1
         add             x10, x4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10     // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -4659,7 +4214,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv4_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_w_hv4_8_end_neon
 endfunc
 
@@ -4670,7 +4224,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv6_8_\suffix, export=1
         add             x10, x4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10     // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -4683,7 +4236,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv6_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_w_hv6_8_end_neon
 endfunc
 
@@ -4694,7 +4246,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv8_8_\suffix, export=1
         add             x10, x4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10     // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -4707,7 +4258,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv8_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_w_hv8_8_end_neon
 endfunc
 
@@ -4718,7 +4268,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv12_8_\suffix, export=1
         add             x10, x4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10     // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -4731,7 +4280,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv12_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_w_hv12_8_end_neon
 endfunc
 
@@ -4742,7 +4290,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv16_8_\suffix, export=1
         add             x10, x4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10     // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -4755,7 +4302,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv16_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_w_hv16_8_end_neon
 endfunc
 
@@ -4766,7 +4312,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv24_8_\suffix, export=1
         add             x10, x4, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10     // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         str             x30, [sp, #-48]!
         stp             x4, x6, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -4779,12 +4324,10 @@ function ff_hevc_put_hevc_epel_uni_w_hv24_8_\suffix, export=1
         ldp             x4, x6, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldr             x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_uni_w_hv24_8_end_neon
 endfunc
 
 function ff_hevc_put_hevc_epel_uni_w_hv32_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         ldp             x15, x16, [sp]
         mov             x17, #16
         stp             x15, x16, [sp, #-96]!
@@ -4809,12 +4352,10 @@ function ff_hevc_put_hevc_epel_uni_w_hv32_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_uni_w_hv16_8_\suffix)
         ldp             x17, x30, [sp, #16]
         ldp             x15, x16, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_hevc_put_hevc_epel_uni_w_hv48_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         ldp             x15, x16, [sp]
         mov             x17, #24
         stp             x15, x16, [sp, #-96]!
@@ -4838,12 +4379,10 @@ function ff_hevc_put_hevc_epel_uni_w_hv48_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_uni_w_hv24_8_\suffix)
         ldp             x17, x30, [sp, #16]
         ldp             x15, x16, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_hevc_put_hevc_epel_uni_w_hv64_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         ldp             x15, x16, [sp]
         mov             x17, #32
         stp             x15, x16, [sp, #-96]!
@@ -4868,7 +4407,6 @@ function ff_hevc_put_hevc_epel_uni_w_hv64_8_\suffix, export=1
         bl              X(ff_hevc_put_hevc_epel_uni_w_hv32_8_\suffix)
         ldp             x17, x30, [sp, #16]
         ldp             x15, x16, [sp], #32
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 .endm
@@ -5059,7 +4597,6 @@ function ff_hevc_put_hevc_epel_bi_hv4_8_\suffix, export=1
         add             w10, w5, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x7, x30, [sp, #-48]!
         stp             x4, x5, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -5073,7 +4610,6 @@ function ff_hevc_put_hevc_epel_bi_hv4_8_\suffix, export=1
         ldp             x4, x5, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldp             x7, x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_bi_hv4_8_end_neon
 endfunc
 
@@ -5081,7 +4617,6 @@ function ff_hevc_put_hevc_epel_bi_hv6_8_\suffix, export=1
         add             w10, w5, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x7, x30, [sp, #-48]!
         stp             x4, x5, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -5095,7 +4630,6 @@ function ff_hevc_put_hevc_epel_bi_hv6_8_\suffix, export=1
         ldp             x4, x5, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldp             x7, x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_bi_hv6_8_end_neon
 endfunc
 
@@ -5103,7 +4637,6 @@ function ff_hevc_put_hevc_epel_bi_hv8_8_\suffix, export=1
         add             w10, w5, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x7, x30, [sp, #-48]!
         stp             x4, x5, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -5117,7 +4650,6 @@ function ff_hevc_put_hevc_epel_bi_hv8_8_\suffix, export=1
         ldp             x4, x5, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldp             x7, x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_bi_hv8_8_end_neon
 endfunc
 
@@ -5125,7 +4657,6 @@ function ff_hevc_put_hevc_epel_bi_hv12_8_\suffix, export=1
         add             w10, w5, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x7, x30, [sp, #-48]!
         stp             x4, x5, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -5139,7 +4670,6 @@ function ff_hevc_put_hevc_epel_bi_hv12_8_\suffix, export=1
         ldp             x4, x5, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldp             x7, x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_bi_hv12_8_end_neon
 endfunc
 
@@ -5147,7 +4677,6 @@ function ff_hevc_put_hevc_epel_bi_hv16_8_\suffix, export=1
         add             w10, w5, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x7, x30, [sp, #-48]!
         stp             x4, x5, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -5161,7 +4690,6 @@ function ff_hevc_put_hevc_epel_bi_hv16_8_\suffix, export=1
         ldp             x4, x5, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldp             x7, x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_bi_hv16_8_end_neon
 endfunc
 
@@ -5169,7 +4697,6 @@ function ff_hevc_put_hevc_epel_bi_hv24_8_\suffix, export=1
         add             w10, w5, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x7, x30, [sp, #-48]!
         stp             x4, x5, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -5183,7 +4710,6 @@ function ff_hevc_put_hevc_epel_bi_hv24_8_\suffix, export=1
         ldp             x4, x5, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldp             x7, x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_bi_hv24_8_end_neon
 endfunc
 
@@ -5192,7 +4718,6 @@ function ff_hevc_put_hevc_epel_bi_hv32_8_\suffix, export=1
         add             w10, w5, #3
         lsl             x10, x10, #7
         sub             sp, sp, x10 // tmp_array
-        AARCH64_SIGN_LINK_REGISTER
         stp             x7, x30, [sp, #-48]!
         stp             x4, x5, [sp, #16]
         stp             x0, x1, [sp, #32]
@@ -5207,12 +4732,10 @@ function ff_hevc_put_hevc_epel_bi_hv32_8_\suffix, export=1
         ldp             x4, x5, [sp, #16]
         ldp             x0, x1, [sp, #32]
         ldp             x7, x30, [sp], #48
-        AARCH64_VALIDATE_LINK_REGISTER
         b               hevc_put_hevc_epel_bi_hv32_8_end_neon
 endfunc
 
 function ff_hevc_put_hevc_epel_bi_hv48_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x6, x7, [sp, #-80]!
         stp             x4, x5, [sp, #16]
         stp             x2, x3, [sp, #32]
@@ -5228,12 +4751,10 @@ function ff_hevc_put_hevc_epel_bi_hv48_8_\suffix, export=1
         add             x4, x4, #48
         bl              X(ff_hevc_put_hevc_epel_bi_hv24_8_\suffix)
         ldr             x30, [sp], #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 
 function ff_hevc_put_hevc_epel_bi_hv64_8_\suffix, export=1
-        AARCH64_SIGN_LINK_REGISTER
         stp             x6, x7, [sp, #-80]!
         stp             x4, x5, [sp, #16]
         stp             x2, x3, [sp, #32]
@@ -5249,7 +4770,6 @@ function ff_hevc_put_hevc_epel_bi_hv64_8_\suffix, export=1
         add             x4, x4, #64
         bl              X(ff_hevc_put_hevc_epel_bi_hv32_8_\suffix)
         ldr             x30, [sp], #16
-        AARCH64_VALIDATE_LINK_REGISTER
         ret
 endfunc
 .endm

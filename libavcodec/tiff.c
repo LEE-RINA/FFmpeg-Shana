@@ -526,6 +526,7 @@ static int tiff_unpack_zlib(TiffContext *s, AVFrame *p, uint8_t *dst, int stride
     uint8_t *zbuf;
     unsigned long outlen;
     int ret, line;
+    int rows = is_yuv ? (lines + s->subsampling[1] - 1) / s->subsampling[1] : lines;
     outlen = width * lines;
     zbuf   = av_malloc(outlen);
     if (!zbuf)
@@ -544,6 +545,12 @@ static int tiff_unpack_zlib(TiffContext *s, AVFrame *p, uint8_t *dst, int stride
                (unsigned long)width * lines, ret);
         av_free(zbuf);
         return AVERROR_UNKNOWN;
+    }
+    if (outlen < (unsigned long)width * rows) {
+        av_log(s->avctx, AV_LOG_ERROR, "Deflated %lu bytes, but %lu are needed\n",
+               outlen, (unsigned long)width * rows);
+        av_free(zbuf);
+        return AVERROR_INVALIDDATA;
     }
     src = zbuf;
     for (line = 0; line < lines; line++) {
@@ -592,6 +599,7 @@ static int tiff_unpack_lzma(TiffContext *s, AVFrame *p, uint8_t *dst, int stride
 {
     uint64_t outlen = width * (uint64_t)lines;
     int ret, line;
+    int rows = is_yuv ? (lines + s->subsampling[1] - 1) / s->subsampling[1] : lines;
     uint8_t *buf = av_malloc(outlen);
     if (!buf)
         return AVERROR(ENOMEM);
@@ -609,6 +617,12 @@ static int tiff_unpack_lzma(TiffContext *s, AVFrame *p, uint8_t *dst, int stride
                (uint64_t)width * lines, ret);
         av_free(buf);
         return AVERROR_UNKNOWN;
+    }
+    if (outlen < (uint64_t)width * rows) {
+        av_log(s->avctx, AV_LOG_ERROR, "Uncompressed %"PRIu64" bytes, but %"PRIu64" are needed\n",
+               outlen, (uint64_t)width * rows);
+        av_free(buf);
+        return AVERROR_INVALIDDATA;
     }
     src = buf;
     for (line = 0; line < lines; line++) {
@@ -990,8 +1004,8 @@ static int dng_decode_tiles(AVCodecContext *avctx, AVFrame *frame,
     has_height_leftover = (s->height % s->tile_length != 0);
 
     /* Calculate tile counts (round up) */
-    tile_count_x = (s->width + s->tile_width - 1) / s->tile_width;
-    tile_count_y = (s->height + s->tile_length - 1) / s->tile_length;
+    tile_count_x = (s->width - 1) / s->tile_width + 1;
+    tile_count_y = (s->height - 1) / s->tile_length + 1;
 
     /* Iterate over the number of tiles */
     for (tile_idx = 0; tile_idx < tile_count_x * tile_count_y; tile_idx++) {
@@ -1061,7 +1075,6 @@ static int init_image(TiffContext *s, AVFrame *frame)
             s->avctx->pix_fmt = AV_PIX_FMT_MONOBLACK;
             break;
         }
-        av_fallthrough;
     case 21:
     case 41:
         s->avctx->pix_fmt = AV_PIX_FMT_PAL8;
@@ -1232,11 +1245,11 @@ static int init_image(TiffContext *s, AVFrame *frame)
     return 1;
 }
 
-static void set_sar(TiffContext *s, unsigned tag, unsigned numerator, unsigned denumerator)
+static void set_sar(TiffContext *s, unsigned tag, unsigned num, unsigned den)
 {
     int offset = tag == TIFF_YRES ? 2 : 0;
-    s->res[offset++] = numerator;
-    s->res[offset]   = denumerator;
+    s->res[offset++] = num;
+    s->res[offset]   = den;
     if (s->res[0] && s->res[1] && s->res[2] && s->res[3]) {
         uint64_t num = s->res[2] * (uint64_t)s->res[1];
         uint64_t den = s->res[0] * (uint64_t)s->res[3];
@@ -1256,7 +1269,7 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
     AVFrameSideData *sd;
     GetByteContext gb_temp;
     unsigned tag, type, count, off, value = 0, value2 = 1; // value2 is a denominator so init. to 1
-    int start;
+    int i, start;
     int pos;
     int ret;
     double *dp;
@@ -1293,7 +1306,6 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
             if (count <= 4) {
                 break;
             }
-            av_fallthrough;
         default:
             value = UINT_MAX;
         }
@@ -1331,7 +1343,7 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
                 s->bpp = 0;
                 if (bytestream2_get_bytes_left(&s->gb) < type_sizes[type] * count)
                     return AVERROR_INVALIDDATA;
-                for (int i = 0; i < count; i++)
+                for (i = 0; i < count; i++)
                     s->bpp += ff_tget(&s->gb, type, s->le);
                 break;
             default:
@@ -1485,14 +1497,14 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
 
                 s->black_level[i] = value / (float)value2;
             } else if (type == AV_TIFF_SRATIONAL) {
-                int val  = ff_tget_long(&s->gb, s->le);
-                int val2 = ff_tget_long(&s->gb, s->le);
-                if (!val2) {
+                int value  = ff_tget_long(&s->gb, s->le);
+                int value2 = ff_tget_long(&s->gb, s->le);
+                if (!value2) {
                     av_log(s->avctx, AV_LOG_WARNING, "Invalid denominator\n");
-                    val2 = 1;
+                    value2 = 1;
                 }
 
-                s->black_level[i] = val / (float)val2;
+                s->black_level[i] = value / (float)value2;
             } else {
                 s->black_level[i] = ff_tget(&s->gb, type, s->le);
             }
@@ -1570,7 +1582,7 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
             return AVERROR_INVALIDDATA;
         }
 
-        for (unsigned i = 0; i < count / 3; i++) {
+        for (i = 0; i < count / 3; i++) {
             uint32_t p = 0xFF000000;
             p |= (ff_tget(&pal_gb[0], type, s->le) >> off) << 16;
             p |= (ff_tget(&pal_gb[1], type, s->le) >> off) << 8;
@@ -1588,7 +1600,7 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
             av_log(s->avctx, AV_LOG_ERROR, "subsample count invalid\n");
             return AVERROR_INVALIDDATA;
         }
-        for (unsigned i = 0; i < count; i++) {
+        for (i = 0; i < count; i++) {
             s->subsampling[i] = ff_tget(&s->gb, type, s->le);
             if (s->subsampling[i] <= 0) {
                 av_log(s->avctx, AV_LOG_ERROR, "subsampling %d is invalid\n", s->subsampling[i]);
@@ -1648,7 +1660,7 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
             s->geotag_count = 0;
             goto end;
         }
-        for (int i = 0; i < s->geotag_count; i++) {
+        for (i = 0; i < s->geotag_count; i++) {
             unsigned val;
             s->geotags[i].key    = ff_tget_short(&s->gb, s->le);
             s->geotags[i].type   = ff_tget_short(&s->gb, s->le);
@@ -1675,9 +1687,9 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
             av_log(s->avctx, AV_LOG_ERROR, "Error allocating temporary buffer\n");
             goto end;
         }
-        for (unsigned i = 0; i < count; i++)
+        for (i = 0; i < count; i++)
             dp[i] = ff_tget_double(&s->gb, s->le);
-        for (int i = 0; i < s->geotag_count; i++) {
+        for (i = 0; i < s->geotag_count; i++) {
             if (s->geotags[i].type == TIFF_GEO_DOUBLE_PARAMS) {
                 if (s->geotags[i].count == 0
                     || s->geotags[i].offset + s->geotags[i].count > count) {
@@ -1699,7 +1711,7 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
         break;
     case TIFF_GEO_ASCII_PARAMS:
         pos = bytestream2_tell(&s->gb);
-        for (int i = 0; i < s->geotag_count; i++) {
+        for (i = 0; i < s->geotag_count; i++) {
             if (s->geotags[i].type == TIFF_GEO_ASCII_PARAMS) {
                 if (s->geotags[i].count == 0
                     || s->geotags[i].offset +  s->geotags[i].count > count) {
@@ -1843,13 +1855,13 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
     case DNG_COLOR_MATRIX2:
         for (int i = 0; i < 3; i++) {
             for (int j = 0; j < 3; j++) {
-                int val  = ff_tget_long(&s->gb, s->le);
-                int val2 = ff_tget_long(&s->gb, s->le);
-                if (!val2) {
+                int value  = ff_tget_long(&s->gb, s->le);
+                int value2 = ff_tget_long(&s->gb, s->le);
+                if (!value2) {
                     av_log(s->avctx, AV_LOG_WARNING, "Invalid denominator\n");
-                    val2 = 1;
+                    value2 = 1;
                 }
-                s->color_matrix[i][j] = val / (float)val2;
+                s->color_matrix[i][j] = value / (float)value2;
             }
             s->use_color_matrix = 1;
         }
@@ -1858,13 +1870,13 @@ static int tiff_decode_tag(TiffContext *s, AVFrame *frame)
     case DNG_CAMERA_CALIBRATION2:
         for (int i = 0; i < 3; i++) {
             for (int j = 0; j < 3; j++) {
-                int val  = ff_tget_long(&s->gb, s->le);
-                int val2 = ff_tget_long(&s->gb, s->le);
-                if (!val2) {
+                int value  = ff_tget_long(&s->gb, s->le);
+                int value2 = ff_tget_long(&s->gb, s->le);
+                if (!value2) {
                     av_log(s->avctx, AV_LOG_WARNING, "Invalid denominator\n");
-                    val2 = 1;
+                    value2 = 1;
                 }
-                s->camera_calibration[i][j] = val / (float)val2;
+                s->camera_calibration[i][j] = value / (float)value2;
             }
         }
         break;
@@ -1935,6 +1947,7 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *p,
     int le, ret, plane, planes;
     int i, j, entries, stride;
     unsigned soff, ssize;
+    uint8_t *dst;
     GetByteContext stripsizes;
     GetByteContext stripdata;
     int retry_for_subifd, retry_for_page;
@@ -2196,13 +2209,13 @@ again:
         uint8_t *five_planes = NULL;
         int remaining = avpkt->size;
         int decoded_height;
-        uint8_t *dst = p->data[plane];
         stride = p->linesize[plane];
+        dst = p->data[plane];
         if (s->photometric == TIFF_PHOTOMETRIC_SEPARATED &&
             s->avctx->pix_fmt == AV_PIX_FMT_RGBA) {
             stride = stride * 5 / 4;
             five_planes =
-            dst = av_malloc(stride * s->height);
+            dst = av_calloc(s->height, stride);
             if (!dst)
                 return AVERROR(ENOMEM);
         }

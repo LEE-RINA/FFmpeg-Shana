@@ -19,7 +19,6 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
-#include "libavutil/attributes.h"
 #include "libavutil/avstring.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/intfloat.h"
@@ -238,7 +237,7 @@ static void unpack_frame(AVCodecContext *avctx, AVFrame *p, const uint8_t *buf,
         break;
     case 16:
         elements *= 2;
-        av_fallthrough;
+    // fall-through
     case 8:
         if (   avctx->pix_fmt == AV_PIX_FMT_YUVA444P
             || avctx->pix_fmt == AV_PIX_FMT_YUV444P) {
@@ -774,6 +773,7 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *p,
     if (avctx->hwaccel) {
         const FFHWAccel *hwaccel = ffhwaccel(avctx->hwaccel);
 
+        av_refstruct_unref(&dpx->hwaccel_picture_private);
         ret = ff_hwaccel_frame_priv_alloc(avctx, &dpx->hwaccel_picture_private);
         if (ret < 0)
             return ret;

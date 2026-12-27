@@ -39,6 +39,7 @@
 #include "h264_parse.h"
 #include "h264_ps.h"
 #include "hevc/parse.h"
+#include "hevc/sei.h"
 #include "hwconfig.h"
 #include "internal.h"
 #include "jni.h"
@@ -98,7 +99,7 @@ static int h2645_ps_to_nalu(const uint8_t *src, int src_size, uint8_t **out, int
 
     /* Escape 0x00, 0x00, 0x0{0-3} pattern */
     for (i = 4; i < *out_size; i++) {
-        if (i < *out_size - 3 &&
+        if (i < *out_size - 2 &&
             p[i + 0] == 0 &&
             p[i + 1] == 0 &&
             p[i + 2] <= 3) {
@@ -274,6 +275,7 @@ static int hevc_set_extradata(AVCodecContext *avctx, FFAMediaFormat *format)
     }
 
 done:
+    ff_hevc_reset_sei(&sei);
     ff_hevc_ps_uninit(&ps);
 
     av_freep(&vps_data);
@@ -677,7 +679,7 @@ static const AVClass ff_##short_name##_mediacodec_dec_class = { \
 };
 
 #define DECLARE_MEDIACODEC_ADEC(short_name, full_name, codec_id, bsf)                          \
-DECLARE_MEDIACODEC_ACLASS(short_name)                                                          \
+DECLARE_MEDIACODEC_VCLASS(short_name)                                                          \
 const FFCodec ff_ ## short_name ## _mediacodec_decoder = {                                     \
     .p.name         = #short_name "_mediacodec",                                               \
     CODEC_LONG_NAME(full_name " Android MediaCodec decoder"),                                  \

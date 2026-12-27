@@ -225,25 +225,6 @@ AVStream *stream;
 AVStream* stream;
 @end example
 
-@item
-When sensible, prefer a narrow variable scope, especially in for loops:
-
-@example c, good
-// Good
-for (unsigned i = 0; i < submix->nb_elements; i++) @{
-    // Do something...
-@}
-@end example
-
-@example c, bad
-// Bad style
-unsigned i;
-//...
-for (i = 0; i < submix->nb_elements; i++) @{
-    // Do something...
-@}
-@end example
-
 @end itemize
 
 If you work on a file that does not follow these guidelines consistently,
@@ -490,18 +471,13 @@ ask/discuss it on the developer mailing list.
 
 @subheading Cosmetic changes should be kept in separate patches.
 We refuse source indentation and other cosmetic changes if they are mixed
-with functional changes, such commits will be rejected and removed. However,
-indentation changes that can be ignored by @code{git diff --ignore-all-space}
-(e.g. changes in whitespace amount, leading/trailing spaces) may be mixed with
-functional changes, since reviewers can use @code{git diff -w} or
-@code{git log -p --ignore-all-space} to review only the functional parts of
-the change. Forgejo's pull request interface also provides a
-``Hide whitespace changes'' option for this purpose. Every
+with functional changes, such commits will be rejected and removed. Every
 developer has his own indentation style, you should not change it. Of course
 if you (re)write something, you can use your own style, even though we would
 prefer if the indentation throughout FFmpeg was consistent (Many projects
 force a given indentation style - we do not.). If you really need to make
-non-whitespace cosmetic changes, separate them strictly from real changes.
+indentation changes (try to avoid this), separate them strictly from real
+changes.
 
 NOTE: If you had to put if()@{ .. @} over a large (> 5 lines) chunk of code,
 then either do NOT change the indentation of the inner part within (do not
@@ -783,11 +759,16 @@ Now you'll just need to open the eml file with the email application
 and execute 'Send'.
 
 @subheading Reviews
-Your patch will be reviewed on the mailing list. You will likely be asked
+Your patch or pull request will be reviewed on the mailing list or on
+code.ffmpeg.org. You will likely be asked
 to make some changes and are expected to send in an improved version that
 incorporates the requests from the review. This process may go through
 several iterations. Once your patch is deemed good enough, some developer
 will pick it up and commit it to the official FFmpeg tree.
+If you want an LLM-based review, add
+@url{https://code.ffmpeg.org/Forgejo_Fairy, Forgejo Fairy} as a reviewer
+to your pull request. Issues with Fairy herself can be reported at her
+@url{https://code.ffmpeg.org/michaelni/Fairies, repository}.
 
 Give us a few days to react. But if some time passes without reaction,
 send a reminder by email. Your patch should eventually be dealt with.

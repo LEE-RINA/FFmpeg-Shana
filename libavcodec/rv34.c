@@ -24,7 +24,6 @@
  * RV30/40 decoder common data
  */
 
-#include "libavutil/attributes.h"
 #include "libavutil/avassert.h"
 #include "libavutil/imgutils.h"
 #include "libavutil/internal.h"
@@ -93,9 +92,10 @@ static VLCElem table_data[117592];
  * @param num    VLC table number (for static initialization)
  */
 static av_cold void rv34_gen_vlc_ext(const uint8_t *bits, int size, VLC *vlc,
-                                     const uint8_t *syms, int mod_three_bits_offset, int *offset)
+                                     const uint8_t *syms, int *offset)
 {
     int counts[17] = {0}, codes[17];
+    uint16_t cw[MAX_VLC_SIZE];
     int maxbits;
 
     av_assert1(size > 0);
@@ -111,43 +111,23 @@ static av_cold void rv34_gen_vlc_ext(const uint8_t *bits, int size, VLC *vlc,
         if (counts[i])
             maxbits = i;
     }
-
-    uint16_t symbols[MAX_VLC_SIZE];
-    uint16_t cw[MAX_VLC_SIZE];
-    const void *symp = syms;
-    int symbol_size;
-
-    if (mod_three_bits_offset > 0) {
-        symp = symbols;
-        symbol_size = 2;
-
-        for (int i = 0, mask = (1 << mod_three_bits_offset) - 1; i < size; ++i) {
-            cw[i] = codes[bits[i]]++;
-            symbols[i] = (modulo_three_table[i >> mod_three_bits_offset] << mod_three_bits_offset) | (i & mask);
-        }
-    } else {
-        if (!mod_three_bits_offset)
-            symp = modulo_three_table;
-
-        symbol_size = !!symp;
-        for (int i = 0; i < size; ++i)
-            cw[i] = codes[bits[i]]++;
-    }
+    for (int i = 0; i < size; i++)
+        cw[i] = codes[bits[i]]++;
 
     vlc->table           = &table_data[*offset];
     vlc->table_allocated = FF_ARRAY_ELEMS(table_data) - *offset;
     ff_vlc_init_sparse(vlc, FFMIN(maxbits, 9), size,
                        bits, 1, 1,
                        cw,    2, 2,
-                       symp, symbol_size, symbol_size, VLC_INIT_STATIC_OVERLONG);
+                       syms, !!syms, !!syms, VLC_INIT_STATIC_OVERLONG);
     *offset += vlc->table_size;
 }
 
 static av_cold void rv34_gen_vlc(const uint8_t *bits, int size, const VLCElem **vlcp,
-                                 int mod_three_bits_offset, int *offset)
+                                 int *offset)
 {
     VLC vlc = { 0 };
-    rv34_gen_vlc_ext(bits, size, &vlc, NULL, mod_three_bits_offset, offset);
+    rv34_gen_vlc_ext(bits, size, &vlc, NULL, offset);
     *vlcp = vlc.table;
 }
 
@@ -161,41 +141,41 @@ static av_cold void rv34_init_tables(void)
     for(i = 0; i < NUM_INTRA_TABLES; i++){
         for(j = 0; j < 2; j++){
             rv34_gen_vlc(rv34_table_intra_cbppat   [i][j], CBPPAT_VLC_SIZE,
-                         &intra_vlcs[i].cbppattern[j],     4, &offset);
+                         &intra_vlcs[i].cbppattern[j],     &offset);
             rv34_gen_vlc(rv34_table_intra_secondpat[i][j], OTHERBLK_VLC_SIZE,
-                         &intra_vlcs[i].second_pattern[j], 0, &offset);
+                         &intra_vlcs[i].second_pattern[j], &offset);
             rv34_gen_vlc(rv34_table_intra_thirdpat [i][j], OTHERBLK_VLC_SIZE,
-                         &intra_vlcs[i].third_pattern[j],  0, &offset);
+                         &intra_vlcs[i].third_pattern[j],  &offset);
             for(k = 0; k < 4; k++){
                 rv34_gen_vlc_ext(rv34_table_intra_cbp[i][j+k*2],  CBP_VLC_SIZE,
-                                 &intra_vlcs[i].cbp[j][k], rv34_cbp_code, -1, &offset);
+                                 &intra_vlcs[i].cbp[j][k], rv34_cbp_code, &offset);
             }
         }
         for(j = 0; j < 4; j++){
             rv34_gen_vlc(rv34_table_intra_firstpat[i][j], FIRSTBLK_VLC_SIZE,
-                         &intra_vlcs[i].first_pattern[j], 3, &offset);
+                         &intra_vlcs[i].first_pattern[j], &offset);
         }
         rv34_gen_vlc(rv34_intra_coeff[i], COEFF_VLC_SIZE,
-                     &intra_vlcs[i].coefficient, -1, &offset);
+                     &intra_vlcs[i].coefficient, &offset);
     }
 
     for(i = 0; i < NUM_INTER_TABLES; i++){
         rv34_gen_vlc(rv34_inter_cbppat[i], CBPPAT_VLC_SIZE,
-                     &inter_vlcs[i].cbppattern[0], 4, &offset);
+                     &inter_vlcs[i].cbppattern[0], &offset);
         for(j = 0; j < 4; j++){
             rv34_gen_vlc_ext(rv34_inter_cbp[i][j], CBP_VLC_SIZE,
-                             &inter_vlcs[i].cbp[0][j], rv34_cbp_code, -1, &offset);
+                             &inter_vlcs[i].cbp[0][j], rv34_cbp_code, &offset);
         }
         for(j = 0; j < 2; j++){
             rv34_gen_vlc(rv34_table_inter_firstpat [i][j], FIRSTBLK_VLC_SIZE,
-                         &inter_vlcs[i].first_pattern[j],  3, &offset);
+                         &inter_vlcs[i].first_pattern[j],  &offset);
             rv34_gen_vlc(rv34_table_inter_secondpat[i][j], OTHERBLK_VLC_SIZE,
-                         &inter_vlcs[i].second_pattern[j], 0, &offset);
+                         &inter_vlcs[i].second_pattern[j], &offset);
             rv34_gen_vlc(rv34_table_inter_thirdpat [i][j], OTHERBLK_VLC_SIZE,
-                         &inter_vlcs[i].third_pattern[j],  0, &offset);
+                         &inter_vlcs[i].third_pattern[j],  &offset);
         }
         rv34_gen_vlc(rv34_inter_coeff[i], COEFF_VLC_SIZE,
-                     &inter_vlcs[i].coefficient, -1, &offset);
+                     &inter_vlcs[i].coefficient, &offset);
     }
 }
 
@@ -230,7 +210,7 @@ static int rv34_decode_cbp(GetBitContext *gb, const RV34VLC *vlc, int table)
     }
 
     for(i = 0; i < 4; i++){
-        t = (code >> (6 - 2*i)) & 3;
+        t = (modulo_three_table[code] >> (6 - 2*i)) & 3;
         if(t == 1)
             cbp |= cbp_masks[get_bits1(gb)] << i;
         if(t == 2)
@@ -263,9 +243,11 @@ static inline void decode_coeff(int16_t *dst, int coef, int esc, GetBitContext *
 /**
  * Decode 2x2 subblock of coefficients.
  */
-static inline void decode_subblock(int16_t *dst, int flags, const int is_block2,
+static inline void decode_subblock(int16_t *dst, int code, const int is_block2,
                                    GetBitContext *gb, const VLCElem *vlc, int q)
 {
+    int flags = modulo_three_table[code];
+
     decode_coeff(    dst+0*4+0, (flags >> 6)    , 3, gb, vlc, q);
     if(is_block2){
         decode_coeff(dst+1*4+0, (flags >> 4) & 3, 2, gb, vlc, q);
@@ -280,17 +262,19 @@ static inline void decode_subblock(int16_t *dst, int flags, const int is_block2,
 /**
  * Decode a single coefficient.
  */
-static inline void decode_subblock1(int16_t *dst, int flags, GetBitContext *gb,
+static inline void decode_subblock1(int16_t *dst, int code, GetBitContext *gb,
                                     const VLCElem *vlc, int q)
 {
-    int coeff = flags >> 6;
+    int coeff = modulo_three_table[code] >> 6;
     decode_coeff(dst, coeff, 3, gb, vlc, q);
 }
 
-static inline void decode_subblock3(int16_t *dst, int flags, GetBitContext *gb,
+static inline void decode_subblock3(int16_t *dst, int code, GetBitContext *gb,
                                     const VLCElem *vlc,
                                     int q_dc, int q_ac1, int q_ac2)
 {
+    int flags = modulo_three_table[code];
+
     decode_coeff(dst+0*4+0, (flags >> 6)    , 3, gb, vlc, q_dc);
     decode_coeff(dst+0*4+1, (flags >> 4) & 3, 2, gb, vlc, q_ac1);
     decode_coeff(dst+1*4+0, (flags >> 2) & 3, 2, gb, vlc, q_ac1);
@@ -311,33 +295,36 @@ static inline void decode_subblock3(int16_t *dst, int flags, GetBitContext *gb,
 static int rv34_decode_block(int16_t *dst, GetBitContext *gb, const RV34VLC *rvlc,
                              int fc, int sc, int q_dc, int q_ac1, int q_ac2)
 {
-    int flags = get_vlc2(gb, rvlc->first_pattern[fc], 9, 2);
+    int code, pattern, has_ac = 1;
 
-    int pattern = flags & 0x7;
+    code = get_vlc2(gb, rvlc->first_pattern[fc], 9, 2);
 
-    flags >>= 3;
+    pattern = code & 0x7;
 
-    if (flags & 0x3F) {
-        decode_subblock3(dst, flags, gb, rvlc->coefficient, q_dc, q_ac1, q_ac2);
+    code >>= 3;
+
+    if (modulo_three_table[code] & 0x3F) {
+        decode_subblock3(dst, code, gb, rvlc->coefficient, q_dc, q_ac1, q_ac2);
     } else {
-        decode_subblock1(dst, flags, gb, rvlc->coefficient, q_dc);
+        decode_subblock1(dst, code, gb, rvlc->coefficient, q_dc);
         if (!pattern)
             return 0;
+        has_ac = 0;
     }
 
     if(pattern & 4){
-        flags = get_vlc2(gb, rvlc->second_pattern[sc], 9, 2);
-        decode_subblock(dst + 4*0+2, flags, 0, gb, rvlc->coefficient, q_ac2);
+        code = get_vlc2(gb, rvlc->second_pattern[sc], 9, 2);
+        decode_subblock(dst + 4*0+2, code, 0, gb, rvlc->coefficient, q_ac2);
     }
     if(pattern & 2){ // Looks like coefficients 1 and 2 are swapped for this block
-        flags = get_vlc2(gb, rvlc->second_pattern[sc], 9, 2);
-        decode_subblock(dst + 4*2+0, flags, 1, gb, rvlc->coefficient, q_ac2);
+        code = get_vlc2(gb, rvlc->second_pattern[sc], 9, 2);
+        decode_subblock(dst + 4*2+0, code, 1, gb, rvlc->coefficient, q_ac2);
     }
     if(pattern & 1){
-        flags = get_vlc2(gb, rvlc->third_pattern[sc], 9, 2);
-        decode_subblock(dst + 4*2+2, flags, 0, gb, rvlc->coefficient, q_ac2);
+        code = get_vlc2(gb, rvlc->third_pattern[sc], 9, 2);
+        decode_subblock(dst + 4*2+2, code, 0, gb, rvlc->coefficient, q_ac2);
     }
-    return 1;
+    return has_ac | pattern;
 }
 
 /**
@@ -735,7 +722,7 @@ static inline void rv34_mc(RV34DecContext *r, const int block_type,
         /* wait for the referenced mb row to be finished */
         int mb_row = s->mb_y + ((yoff + my + 5 + 8 * height) >> 4);
         const ThreadProgress *p = dir ? &s->next_pic.ptr->progress : &s->last_pic.ptr->progress;
-        ff_thread_progress_await(p, mb_row);
+        ff_thread_progress_await(p, FFMAX(0, mb_row));
     }
 
     dxy = ly*4 + lx;
@@ -755,7 +742,7 @@ static inline void rv34_mc(RV34DecContext *r, const int block_type,
         srcY -= 2 + 2*s->linesize;
         s->vdsp.emulated_edge_mc(s->sc.edge_emu_buffer, srcY,
                                  s->linesize, s->linesize,
-                                 (width << 3) + 6, (height << 3) + 6,
+                                 (width << 3) + 6, (height << 3) + 5,
                                  src_x - 2, src_y - 2,
                                  s->h_edge_pos, s->v_edge_pos);
         srcY = s->sc.edge_emu_buffer + 2 + 2*s->linesize;
@@ -910,7 +897,6 @@ static int rv34_decode_mv(RV34DecContext *r, int block_type)
             rv34_mc_1mv (r, block_type, 0, 0, 0, 2, 2, 0);
             break;
         }
-        av_fallthrough;
     case RV34_MB_B_DIRECT:
         //surprisingly, it uses motion scheme from next reference frame
         /* wait for the current mb row to be finished */
@@ -1441,7 +1427,9 @@ static int rv34_decode_slice(RV34DecContext *r, int end, const uint8_t* buf, int
     int mb_pos, slice_type;
     int res;
 
-    init_get_bits(gb, buf, buf_size*8);
+    res = init_get_bits8(gb, buf, buf_size);
+    if (res < 0)
+        return res;
     res = r->parse_slice_header(r, gb, &r->si);
     if(res < 0){
         av_log(s->avctx, AV_LOG_ERROR, "Incorrect or unknown slice header\n");
@@ -1661,7 +1649,8 @@ int ff_rv34_decode_frame(AVCodecContext *avctx, AVFrame *pict,
         av_log(avctx, AV_LOG_ERROR, "Slice offset is invalid\n");
         return AVERROR_INVALIDDATA;
     }
-    init_get_bits(&r->gb, buf+offset, (buf_size-offset)*8);
+    if ((ret = init_get_bits8(&r->gb, buf+offset, buf_size-offset)) < 0)
+        return ret;
     if (r->parse_slice_header(r, &r->gb, &si) < 0 || si.start) {
         av_log(avctx, AV_LOG_ERROR, "First slice header is incorrect\n");
         return AVERROR_INVALIDDATA;
@@ -1791,7 +1780,9 @@ int ff_rv34_decode_frame(AVCodecContext *avctx, AVFrame *pict,
                 av_log(avctx, AV_LOG_ERROR, "Slice offset is invalid\n");
                 break;
             }
-            init_get_bits(&r->gb, buf+offset1, (buf_size-offset1)*8);
+            ret = init_get_bits8(&r->gb, buf+offset1, buf_size-offset1);
+            if (ret < 0)
+                return ret;
             if (r->parse_slice_header(r, &r->gb, &si) < 0) {
                 size = offset2 - offset;
             }else

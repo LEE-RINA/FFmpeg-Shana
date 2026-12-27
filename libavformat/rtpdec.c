@@ -355,7 +355,8 @@ int ff_rtp_check_and_send_back_rr(RTPDemuxContext *s, URLContext *fd,
     // RFC 1889/p64
     extended_max          = stats->cycles + stats->max_seq;
     expected              = extended_max - stats->base_seq;
-    lost                  = av_zero_extend(av_clip_intp2(expected - stats->received, 23), 24);
+    lost                  = expected - stats->received;
+    lost                  = FFMIN(lost, 0xffffff); // clamp it since it's only 24 bits...
     expected_interval     = expected - stats->expected_prior;
     stats->expected_prior = expected;
     received_interval     = stats->received - stats->received_prior;
@@ -584,11 +585,14 @@ void ff_rtp_parse_set_dynamic_protocol(RTPDemuxContext *s, PayloadContext *ctx,
     s->handler                  = handler;
 }
 
-void ff_rtp_parse_set_crypto(RTPDemuxContext *s, const char *suite,
-                             const char *params)
+int ff_rtp_parse_set_crypto(RTPDemuxContext *s, const char *suite,
+                            const char *params)
 {
-    if (!ff_srtp_set_crypto(&s->srtp, suite, params))
-        s->srtp_enabled = 1;
+    int ret = ff_srtp_set_crypto(&s->srtp, suite, params);
+    if (ret < 0)
+        return ret;
+    s->srtp_enabled = 1;
+    return 0;
 }
 
 static int rtp_set_prft(RTPDemuxContext *s, AVPacket *pkt, uint32_t timestamp) {
@@ -629,7 +633,7 @@ static int rtp_add_sr_sidedata(RTPDemuxContext *s, AVPacket *pkt) {
  */
 static void finalize_packet(RTPDemuxContext *s, AVPacket *pkt, uint32_t timestamp)
 {
-    if (s->pending_sr) {
+    if (s->pending_sr && pkt->size) {
         int ret = rtp_add_sr_sidedata(s, pkt);
         if (ret < 0)
             av_log(s->ic, AV_LOG_WARNING, "rtpdec: failed to add SR sidedata\n");

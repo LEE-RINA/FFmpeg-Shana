@@ -322,12 +322,11 @@ static av_cold int libvorbis_encode_init(AVCodecContext *avctx)
     s->vp = av_vorbis_parse_init(avctx->extradata, avctx->extradata_size);
     if (!s->vp) {
         av_log(avctx, AV_LOG_ERROR, "invalid extradata\n");
-        ret = AVERROR_UNKNOWN;
-        goto error;
+        return ret;
     }
 
     if ((ret = libvorbis_get_priming_samples(&s->vi, avctx)))
-        goto error;
+        return ret;
 
     avctx->frame_size = LIBVORBIS_FRAME_SIZE;
     ff_af_queue_init(avctx, &s->afq);

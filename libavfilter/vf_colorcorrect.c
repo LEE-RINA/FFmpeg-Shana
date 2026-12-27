@@ -55,8 +55,6 @@ typedef struct ColorCorrectContext {
 
     float (*analyzeret)[4];
 
-    int (*do_analyze)(AVFilterContext *s, void *arg,
-                      int jobnr, int nb_jobs);
     int (*do_slice)(AVFilterContext *s, void *arg,
                     int jobnr, int nb_jobs);
 } ColorCorrectContext;
@@ -68,8 +66,8 @@ static int average_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb_job
     const float imax = s->imax;
     const int width = s->planewidth[1];
     const int height = s->planeheight[1];
-    const int slice_start = (height * jobnr) / nb_jobs;
-    const int slice_end = (height * (jobnr + 1)) / nb_jobs;
+    const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
+    const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const ptrdiff_t ulinesize = frame->linesize[1];
     const ptrdiff_t vlinesize = frame->linesize[2];
     const uint8_t *uptr = (const uint8_t *)frame->data[1] + slice_start * ulinesize;
@@ -99,8 +97,8 @@ static int average_slice16(AVFilterContext *ctx, void *arg, int jobnr, int nb_jo
     const float imax = s->imax;
     const int width = s->planewidth[1];
     const int height = s->planeheight[1];
-    const int slice_start = (height * jobnr) / nb_jobs;
-    const int slice_end = (height * (jobnr + 1)) / nb_jobs;
+    const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
+    const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const ptrdiff_t ulinesize = frame->linesize[1] / 2;
     const ptrdiff_t vlinesize = frame->linesize[2] / 2;
     const uint16_t *uptr = (const uint16_t *)frame->data[1] + slice_start * ulinesize;
@@ -130,8 +128,8 @@ static int minmax_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs
     const float imax = s->imax;
     const int width = s->planewidth[1];
     const int height = s->planeheight[1];
-    const int slice_start = (height * jobnr) / nb_jobs;
-    const int slice_end = (height * (jobnr + 1)) / nb_jobs;
+    const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
+    const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const ptrdiff_t ulinesize = frame->linesize[1];
     const ptrdiff_t vlinesize = frame->linesize[2];
     const uint8_t *uptr = (const uint8_t *)frame->data[1] + slice_start * ulinesize;
@@ -166,8 +164,8 @@ static int minmax_slice16(AVFilterContext *ctx, void *arg, int jobnr, int nb_job
     const float imax = s->imax;
     const int width = s->planewidth[1];
     const int height = s->planeheight[1];
-    const int slice_start = (height * jobnr) / nb_jobs;
-    const int slice_end = (height * (jobnr + 1)) / nb_jobs;
+    const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
+    const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const ptrdiff_t ulinesize = frame->linesize[1] / 2;
     const ptrdiff_t vlinesize = frame->linesize[2] / 2;
     const uint16_t *uptr = (const uint16_t *)frame->data[1] + slice_start * ulinesize;
@@ -322,8 +320,8 @@ static int colorcorrect_slice8(AVFilterContext *ctx, void *arg, int jobnr, int n
     const int chroma_h = s->chroma_h;
     const int width = s->planewidth[1];
     const int height = s->planeheight[1];
-    const int slice_start = (height * jobnr) / nb_jobs;
-    const int slice_end = (height * (jobnr + 1)) / nb_jobs;
+    const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
+    const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const ptrdiff_t ylinesize = frame->linesize[0];
     const ptrdiff_t ulinesize = frame->linesize[1];
     const ptrdiff_t vlinesize = frame->linesize[2];
@@ -363,8 +361,8 @@ static int colorcorrect_slice16(AVFilterContext *ctx, void *arg, int jobnr, int 
     const int chroma_h = s->chroma_h;
     const int width = s->planewidth[1];
     const int height = s->planeheight[1];
-    const int slice_start = (height * jobnr) / nb_jobs;
-    const int slice_end = (height * (jobnr + 1)) / nb_jobs;
+    const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
+    const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const ptrdiff_t ylinesize = frame->linesize[0] / 2;
     const ptrdiff_t ulinesize = frame->linesize[1] / 2;
     const ptrdiff_t vlinesize = frame->linesize[2] / 2;
@@ -393,6 +391,13 @@ static int colorcorrect_slice16(AVFilterContext *ctx, void *arg, int jobnr, int 
     return 0;
 }
 
+static int (*const analyze_slice[NB_ANALYZE][2])(AVFilterContext *s, void *arg,
+                                                 int jobnr, int nb_jobs) = {
+    [AVERAGE] = { average_slice8, average_slice16 },
+    [MINMAX]  = { minmax_slice8,  minmax_slice16  },
+    [MEDIAN]  = { median_8,       median_16       },
+};
+
 static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
 {
     AVFilterContext *ctx = inlink->dst;
@@ -403,7 +408,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
         const int nb_athreads = s->analyze == MEDIAN ? 1 : nb_threads;
         float bl = 0.f, rl = 0.f, bh = 0.f, rh = 0.f;
 
-        ff_filter_execute(ctx, s->do_analyze, frame, NULL, nb_athreads);
+        ff_filter_execute(ctx, analyze_slice[s->analyze][s->depth > 8], frame, NULL, nb_athreads);
 
         for (int i = 0; i < nb_athreads; i++) {
             bl += s->analyzeret[i][0];
@@ -466,22 +471,6 @@ static av_cold int config_input(AVFilterLink *inlink)
     s->analyzeret = av_calloc(inlink->h, sizeof(*s->analyzeret));
     if (!s->analyzeret)
         return AVERROR(ENOMEM);
-
-    switch (s->analyze) {
-    case MANUAL:
-        break;
-    case AVERAGE:
-        s->do_analyze = s->depth <= 8 ? average_slice8 : average_slice16;
-        break;
-    case MINMAX:
-        s->do_analyze = s->depth <= 8 ? minmax_slice8  : minmax_slice16;
-        break;
-    case MEDIAN:
-        s->do_analyze = s->depth <= 8 ? median_8       : median_16;
-        break;
-    default:
-        return AVERROR_BUG;
-    }
 
     s->chroma_w = 1 << desc->log2_chroma_w;
     s->chroma_h = 1 << desc->log2_chroma_h;

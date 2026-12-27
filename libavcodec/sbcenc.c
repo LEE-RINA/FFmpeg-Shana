@@ -31,6 +31,7 @@
  */
 
 #include "libavutil/channel_layout.h"
+#include "libavutil/emms.h"
 #include "libavutil/opt.h"
 #include "avcodec.h"
 #include "codec_internal.h"
@@ -134,7 +135,7 @@ static size_t sbc_pack_frame(AVPacket *avpkt, struct sbc_frame *frame,
     crc_header[1] = avpkt->data[2];
     crc_pos = 16;
 
-    init_put_bits(&pb, avpkt->data + 4, avpkt->size - 4);
+    init_put_bits(&pb, avpkt->data + 4, avpkt->size);
 
     if (frame->mode == JOINT_STEREO) {
         put_bits(&pb, frame->subbands, joint);
@@ -271,6 +272,7 @@ static av_cold int sbc_encode_init(AVCodecContext *avctx)
     frame->codesize = frame->subbands * frame->blocks * avctx->ch_layout.nb_channels * 2;
     frame->crc_ctx = av_crc_get_table(AV_CRC_8_EBU);
 
+    memset(&sbc->dsp.X, 0, sizeof(sbc->dsp.X));
     sbc->dsp.position = (SBC_X_BUFFER_SIZE - frame->subbands * 9) & ~7;
     sbc->dsp.increment = sbc->msbc ? 1 : 4;
     ff_sbcdsp_init(&sbc->dsp);
@@ -321,6 +323,7 @@ static int sbc_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
                                        frame->blocks,
                                        frame->channels,
                                        frame->subbands);
+    emms_c();
     sbc_pack_frame(avpkt, frame, j, sbc->msbc);
 
     *got_packet_ptr = 1;

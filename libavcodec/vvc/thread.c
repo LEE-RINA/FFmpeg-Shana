@@ -233,11 +233,10 @@ static void frame_thread_add_score(VVCContext *s, VVCFrameThread *ft,
 
 static void sheduled_done(VVCFrameThread *ft, atomic_int *scheduled)
 {
-    if (atomic_fetch_sub(scheduled, 1) == 1) {
-        ff_mutex_lock(&ft->lock);
+    ff_mutex_lock(&ft->lock);
+    if (atomic_fetch_sub(scheduled, 1) == 1)
         ff_cond_signal(&ft->cond);
-        ff_mutex_unlock(&ft->lock);
-    }
+    ff_mutex_unlock(&ft->lock);
 }
 
 static void progress_done(VVCProgressListener *_l, const int type)
@@ -711,7 +710,7 @@ void ff_vvc_frame_thread_free(VVCFrameContext *fc)
     ff_cond_destroy(&ft->cond);
     av_freep(&ft->rows);
     av_freep(&ft->tasks);
-    av_freep(&ft);
+    av_freep(&fc->ft);
 }
 
 static void frame_thread_init_score(VVCFrameContext *fc)

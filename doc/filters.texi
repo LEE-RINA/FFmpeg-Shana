@@ -7743,11 +7743,6 @@ The file path of the downloaded whisper.cpp model (mandatory).
 The language to use for transcription ('auto' for auto-detect).
 Default value: @code{"auto"}
 
-@item translate
-If enabled, translate the transcription from the source language to English. A
-multilingual model is required to enable this option.
-Default value: @code{"false"}
-
 @item queue
 The maximum size that will be queued into the filter before processing the audio
 with whisper. Using a small value the audio stream will be processed more often,
@@ -7780,8 +7775,8 @@ Default value: @code{"text"}
 
 @item max_len
 Maximum segment length in characters. When set to a value greater than 0,
-transcription segments will be split by word to not exceed this length. This is
-useful for generating subtitles with shorter lines.
+transcription segments will be split to not exceed this length. This is useful
+for generating subtitles with shorter lines.
 Default value: @code{"0"}
 
 @item vad_model
@@ -8661,6 +8656,14 @@ Valid range is 0 to 0.3.
 Set threshold B for 3rd plane. Default is 0.04.
 Valid range is 0 to 5.
 
+@item 3a
+Set threshold A for 4th plane. Default is 0.02.
+Valid range is 0 to 0.3.
+
+@item 3b
+Set threshold B for 4th plane. Default is 0.04.
+Valid range is 0 to 5.
+
 Threshold A is designed to react on abrupt changes in the input signal and
 threshold B is designed to react on continuous changes in the input signal.
 
@@ -8682,7 +8685,8 @@ will continue processing other side of frames if they are equal or below thresho
 @item 0s
 @item 1s
 @item 2s
-Set sigma for 1st plane, 2nd plane or 3rd plane. Default is 32767.
+@item 3s
+Set sigma for 1st plane, 2nd plane, 3rd plane or 4th plane. Default is 32767.
 Valid range is from 0 to 32767.
 This options controls weight for each pixel in radius defined by size.
 Default value means every pixel have same weight.
@@ -10797,13 +10801,13 @@ It accepts the following parameters:
 @table @option
 @item w, out_w
 The width of the output video. It defaults to @code{iw}.
-This expression is evaluated only once during the filter
-configuration, or when the @samp{w} or @samp{out_w} command is sent.
+This expression is evaluated during the filter configuration, when the
+@samp{w} or @samp{out_w} command is sent, or when the input frame size changes.
 
 @item h, out_h
 The height of the output video. It defaults to @code{ih}.
-This expression is evaluated only once during the filter
-configuration, or when the @samp{h} or @samp{out_h} command is sent.
+This expression is evaluated during the filter configuration, when the
+@samp{h} or @samp{out_h} command is sent, or when the input frame size changes.
 
 @item x
 The horizontal position, in the input video, of the left edge of the output
@@ -14747,73 +14751,6 @@ Available value for @var{flags} is:
 Enable scene change detection using the value of the option @var{scene}.
 This flag is enabled by default.
 @end table
-@end table
-
-@section frc_amf
-
-Double the frame rate, using Frame Rate Converter (FRC) provided by
-AMD Advanced Media Framework library for hardware acceleration.
-
-The filter accepts the following options:
-
-@table @option
-@item engine_type
-Specify the engine used to run shaders.
-@table @samp
-@item dx11
-DirectX 11.
-
-@item dx12
-DirectX 12 (Default value).
-@end table
-
-@item enable
-Boolean value: enable/disable FRC. Dynamic value, can be altered at a runtime
-without re-initializing the filter. (Default value: enabled).
-
-@item fallback_mode
-Fallback behavior in case of low interpolation confidence.
-@table @samp
-@item duplicate
-Duplicate frame.
-
-@item blend
-Blend two frames together (Default value).
-@end table
-
-@item indicator
-Boolean value: show FRC indicator square in the top left corner of the video
-(Default value: disabled).
-
-@item profile
-Level of hierarchical motion search.
-@table @samp
-@item low
-Less levels of hierarchical motion search.
-Only recommended for extremely low resolutions.
-
-@item high
-Recommended for any resolution up to 1440p. (Default value)
-
-@item super
-More levels of hierarchical motion search. Recommended for resolutions 1440p
-or higher.
-@end table
-
-@item mv_search_mode
-Performance mode of the motion search.
-@table @samp
-@item native
-Conduct motion search on the full resolution of source images.
-
-@item performance
-Conduct motion search on the down scaled source images.
-Recommended for APU or low end GPU for better performance.
-@end table
-
-@item use_future_frame
-Boolean value: enable dependency on future frame, improves quality for the cost
-of latency (Default value: enabled).
 @end table
 
 @section framestep
@@ -25720,22 +25657,6 @@ Work the same as the identical @ref{scale} filter options.
 @item reset_sar
 Works the same as the identical @ref{scale} filter option.
 
-@item in_color_range
-Override input color range.
-
-@item out_color_range
-Specify output color range.
-
-The accepted values for in_trc and out_trc are:
-@table @samp
-@item studio
-Studio (or restricted, or MPEG) color range.
-
-@item full
-Full (or JPEG) color range.
-
-@end table
-
 @anchor{color_profile}
 @item color_profile
 Specify all color properties at once.
@@ -25753,13 +25674,10 @@ BT.2020
 
 @end table
 
-@item in_trc
-Override input transfer characteristics.
-
-@item out_trc
+@item trc
 Specify output transfer characteristics.
 
-The accepted values for in_trc and out_trc are:
+The accepted values are:
 @table @samp
 @item bt709
 BT.709
@@ -25811,13 +25729,10 @@ ARIB_STD_B67
 
 @end table
 
-@item in_primaries
-Override input color primaries.
-
-@item out_primaries
+@item primaries
 Specify output color primaries.
 
-The accepted values for in_primaries and out_primaries are:
+The accepted values are:
 @table @samp
 @item bt709
 BT.709
@@ -25868,13 +25783,6 @@ vpp_amf=-2:720:format=yuv420p
 Upscale to 4K and change color profile to bt2020.
 @example
 vpp_amf=4096:2160:color_profile=bt2020
-@end example
-
-@item
-Override input primaries and input transfer characteristics, change both to bt709.
-
-@example
-vpp_amf=color_profile=bt2020:in_trc=smpte2084:in_primaries=bt2020:out_trc=bt709:out_primaries=bt709
 @end example
 @end itemize
 
@@ -27425,6 +27333,12 @@ frame-consumer that exhausts the limited decoder frame pool.
 If set to 1, frames are passed through as-is if they match the desired output
 parameters. This is the default behaviour.
 
+@item use_filters
+If set to 1, filter with a generic weight LUT instead of using fixed-function
+shader kernels. May be faster or slower depending on the hardware. A value
+of @code{auto} (the default) enables this automatically when required for
+correct anti-aliasing when downscaling.
+
 @item param
 Algorithm-Specific parameter.
 
@@ -27490,56 +27404,6 @@ Thumbnails are extracted from every @var{n}=150-frame batch, selecting one per b
 @end example
 
 @end itemize
-
-@subsection transpose_cuda
-
-Transpose rows with columns in the input video and optionally flip it.
-For more in depth examples see the @ref{transpose} video filter, which shares mostly the same options.
-
-It accepts the following parameters:
-
-@table @option
-
-@item dir
-Specify the transposition direction.
-
-Can assume the following values:
-@table @samp
-@item cclock_flip
-Rotate by 90 degrees counterclockwise and vertically flip. (default)
-
-@item clock
-Rotate by 90 degrees clockwise.
-
-@item cclock
-Rotate by 90 degrees counterclockwise.
-
-@item clock_flip
-Rotate by 90 degrees clockwise and vertically flip.
-
-@item reversal
-Rotate by 180 degrees.
-
-@item hflip
-Flip horizontally.
-
-@item vflip
-Flip vertically.
-@end table
-
-@item passthrough
-Do not apply the transposition if the input geometry matches the one
-specified by the specified value. It accepts the following values:
-@table @samp
-@item none
-Always apply transposition. (default)
-@item portrait
-Preserve portrait geometry (when @var{height} >= @var{width}).
-@item landscape
-Preserve landscape geometry (when @var{width} >= @var{height}).
-@end table
-
-@end table
 
 @subsection yadif_cuda
 
@@ -30342,7 +30206,7 @@ value is "25".
 @item c0, c1, c2, c3, c4, c5, c6, c7
 Set 8 colors. Default values for colors is to pick random one.
 
-@item x0, y0, y0, y1
+@item x0, y0, x1, y1
 Set gradient line source and destination points. If negative or out of range, random ones
 are picked.
 
@@ -34334,6 +34198,9 @@ receives messages sent through a network interface defined by the
 Default value of this option is @file{tcp://localhost:5555}. You may
 want to alter this value to your needs, but do not forget to escape any
 ':' signs (see @ref{filtergraph escaping}).
+
+Commands are not authenticated, protect a non-loopback
+@option{bind_address} with a firewall.
 
 The received message must be in the form:
 @example

@@ -28,7 +28,6 @@
 #include <cairo.h>
 #include <stdbool.h>
 
-#include "libavutil/attributes.h"
 #include "libavutil/avassert.h"
 #include "libavutil/avstring.h"
 #include "libavutil/bswap.h"
@@ -634,7 +633,7 @@ next_token:
             goto next_token;
         }
 
-        av_fallthrough;
+        /* fallthrough */
 
     default:
         token->type = TOKEN_WORD;
@@ -860,7 +859,7 @@ static int vgs_parse_numeric_argument(
         if (ret == 0)
             break;
 
-        av_fallthrough;
+        /* fallthrough */
 
     default:
         vgs_log_invalid_token(log_ctx, parser, &token, "Expected numeric argument.");
@@ -1102,7 +1101,7 @@ static int vgs_parse_statement(
                 FAIL(EINVAL);
             }
 
-            av_fallthrough;
+            /* fallthrough */
 
         case PARAM_NUMERIC:
         case PARAM_NUMERIC_COLOR:
@@ -1218,7 +1217,7 @@ static int vgs_parse_statement(
                 continue;
             }
 
-            av_fallthrough;
+            /* fallthrough */
 
         case PARAM_VAR_NAME: {
             int var_idx = -1;

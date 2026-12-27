@@ -44,8 +44,7 @@ int ff_vk_filter_init_context(AVFilterContext *avctx, FFVulkanContext *s,
  */
 int ff_vk_filter_process_simple(FFVulkanContext *vkctx, FFVkExecPool *e,
                                 FFVulkanShader *shd, AVFrame *out_f, AVFrame *in_f,
-                                VkSampler sampler, uint32_t wgc_z,
-                                void *push_src, size_t push_size);
+                                VkSampler sampler, void *push_src, size_t push_size);
 
 /**
  * Submit a compute shader with a single in and single out with 2 stages.
@@ -53,8 +52,7 @@ int ff_vk_filter_process_simple(FFVulkanContext *vkctx, FFVkExecPool *e,
 int ff_vk_filter_process_2pass(FFVulkanContext *vkctx, FFVkExecPool *e,
                                FFVulkanShader *shd_list[2],
                                AVFrame *out, AVFrame *tmp, AVFrame *in,
-                               VkSampler sampler, uint32_t wgc_z,
-                               void *push_src, size_t push_size);
+                               VkSampler sampler, void *push_src, size_t push_size);
 
 /**
  * Up to 16 inputs, one output
@@ -62,7 +60,6 @@ int ff_vk_filter_process_2pass(FFVulkanContext *vkctx, FFVkExecPool *e,
 int ff_vk_filter_process_Nin(FFVulkanContext *vkctx, FFVkExecPool *e,
                              FFVulkanShader *shd,
                              AVFrame *out, AVFrame *in[], int nb_in,
-                             VkSampler sampler, uint32_t wgc_z,
-                             void *push_src, size_t push_size);
+                             VkSampler sampler, void *push_src, size_t push_size);
 
 #endif /* AVFILTER_VULKAN_FILTER_H */

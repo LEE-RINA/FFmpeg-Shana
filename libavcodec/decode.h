@@ -42,7 +42,8 @@ typedef struct FrameDecodeData {
      * stored in the post_process_opaque object.
      */
     int (*post_process)(void *logctx, AVFrame *frame);
-    void *post_process_opaque;                        ///< RefStruct reference
+    void *post_process_opaque;
+    void (*post_process_opaque_free)(void *opaque);
 
     /**
      * Per-frame private data for hwaccels.
@@ -85,7 +86,7 @@ int ff_decode_frame_props(AVCodecContext *avctx, AVFrame *frame);
 int ff_decode_get_hw_frames_ctx(AVCodecContext *avctx,
                                 enum AVHWDeviceType dev_type);
 
-int ff_attach_decode_data(AVCodecContext *avctx, AVFrame *frame);
+int ff_attach_decode_data(AVFrame *frame);
 
 /**
  * Check whether the side-data of src contains a palette of
@@ -118,10 +119,8 @@ int ff_set_sar(AVCodecContext *avctx, AVRational sar);
  * instead of calling get_format() directly.
  *
  * The list of pixel formats must contain at least one valid entry, and is
- * terminated with AV_PIX_FMT_NONE. If it is possible to decode to software,
- * the first entry after the last hwaccel one in the list must be the most
- * accurate software format, followed by less accurate ones in order of
- * preference.
+ * terminated with AV_PIX_FMT_NONE.  If it is possible to decode to software,
+ * the last entry in the list must be the most accurate software format.
  * If it is not possible to decode to software, AVCodecContext.sw_pix_fmt
  * must be set before calling this function.
  */
@@ -258,5 +257,14 @@ struct AVExifMetadata;
  */
 int ff_decode_exif_attach_ifd(AVCodecContext *avctx, AVFrame *frame,
                               const struct AVExifMetadata *ifd);
+
+/**
+ * Get the data of a subtitle packet followed by a 0 byte.
+ *
+ * @return avpkt->data if avpkt->size <= 0 or its first padding byte is 0,
+ *         otherwise a copy valid until the decode callback returns,
+ *         NULL on allocation failure
+ */
+const char *ff_decode_subtitle_text(AVCodecContext *avctx, const AVPacket *avpkt);
 
 #endif /* AVCODEC_DECODE_H */

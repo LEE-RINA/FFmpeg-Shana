@@ -31,6 +31,8 @@ typedef struct CodedBitstreamH2645Context {
     int nal_length_size;
     // Packet reader.
     H2645Packet read_packet;
+    // Number of SEI messages read from the current fragment.
+    int nb_sei_messages;
 } CodedBitstreamH2645Context;
 
 struct GetBitContext;
@@ -62,6 +64,10 @@ int ff_cbs_h2645_fragment_add_nals(CodedBitstreamContext *ctx,
 int ff_cbs_h2645_write_slice_data(CodedBitstreamContext *ctx,
                                   struct PutBitContext *pbc, const uint8_t *data,
                                   size_t data_size, int data_bit_start);
+
+int ff_cbs_h2645_unit_requires_zero_byte(enum AVCodecID codec_id,
+                                         CodedBitstreamUnitType type,
+                                         int nal_unit_index);
 
 int ff_cbs_h2645_assemble_fragment(CodedBitstreamContext *ctx,
                                    CodedBitstreamFragment *frag);

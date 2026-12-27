@@ -1544,7 +1544,6 @@ typedef struct AVFormatContext {
      */
     int debug;
 #define FF_FDEBUG_TS        0x0001
-#define FF_FDEBUG_ID3V2     0x0002
 
     /**
      * The maximum number of streams.
@@ -2075,37 +2074,6 @@ int avformat_stream_group_add_stream(AVStreamGroup *stg, AVStream *st);
 
 AVProgram *av_new_program(AVFormatContext *s, int id);
 
-
-#define AVFMT_PROGCOPY_MATCH_BY_ID          (1 << 0) ///< match streams using stream id
-#define AVFMT_PROGCOPY_MATCH_BY_INDEX       (1 << 1) ///< match streams using stream index
-#define AVFMT_PROGCOPY_OVERWRITE            (1 << 8) ///< overwrite pre-existing program having same ID
-
-/**
- * Copy an AVProgram from one AVFormatContext to another.
- *
- * Streams in the destination context whose designated attribute match the attribute of
- * the streams in the source AVProgram index are added to the stream index of the copied
- * AVProgram. The attribute is designated using AVFMT_PROGCOPY_MATCH_ flags.
- *
- * If a new program has to be added, the function expects and requires any existing buffer
- * holding the array of pointers to AVPrograms in the destination context to have its size
- * be a power-of-two value. This should be the case if all earlier programs were created
- * using av_new_program or this function.
- *
- * @param dst           pointer to the target muxer context
- * @param src           pointer to the source muxer context
- * @param progid        ID of the program to be copied
- * @param flags         combination of flags which determine how streams are matched and
- *                      whether pre-existing AVProgram in target is overwritten.
- *                      If no match condition is set, streams will be matched by ids if
- *                      all source stream ids are non-zero and unique, else by index.
- *
- * @return  >= 0 in case of success, Error EEXIST if target already has program with same ID
- *          and overwrite flag isn't set, else a negative AVERROR code in case of other
- *          failures.
- */
-int av_program_copy(AVFormatContext *dst, const AVFormatContext *src, int progid, int flags);
-
 /**
  * @}
  */
@@ -2266,19 +2234,6 @@ int avformat_find_stream_info(AVFormatContext *ic, AVDictionary **options);
 AVProgram *av_find_program_from_stream(AVFormatContext *ic, AVProgram *last, int s);
 
 void av_program_add_stream_index(AVFormatContext *ac, int progid, unsigned int idx);
-
-/**
- * Add the supplied index of a stream to the AVProgram with matching id.
- *
- * @param ac      the format context which contains the target AVProgram
- * @param progid  the ID of the AVProgram whose stream index is to be updated
- * @param idx     the index of the stream to be added
- *
- * @return >=0 upon successful addition or if index was already present,
- *         AVERROR if no matching program is found or stream index is invalid or
- *         the stream index array reallocation failed.
- */
-int av_program_add_stream_index2(AVFormatContext *ac, int progid, unsigned int idx);
 
 /**
  * Find the "best" stream in the file.
@@ -2613,6 +2568,10 @@ int avformat_init_output(AVFormatContext *s, AVDictionary **options);
  *            set to the index of the corresponding stream in @ref
  *            AVFormatContext.streams "s->streams".
  *            <br>
+ *            The packet data must be followed by AV_INPUT_BUFFER_PADDING_SIZE
+ *            bytes, as for decoder input; packets from libavcodec and from
+ *            demuxers are.
+ *            <br>
  *            The timestamps (@ref AVPacket.pts "pts", @ref AVPacket.dts "dts")
  *            must be set to correct values in the stream's timebase (unless the
  *            output format is flagged with the AVFMT_NOTIMESTAMPS flag, then
@@ -2656,6 +2615,10 @@ int av_write_frame(AVFormatContext *s, AVPacket *pkt);
  *            Packet's @ref AVPacket.stream_index "stream_index" field must be
  *            set to the index of the corresponding stream in @ref
  *            AVFormatContext.streams "s->streams".
+ *            <br>
+ *            The packet data must be followed by AV_INPUT_BUFFER_PADDING_SIZE
+ *            bytes, as for decoder input; packets from libavcodec and from
+ *            demuxers are.
  *            <br>
  *            The timestamps (@ref AVPacket.pts "pts", @ref AVPacket.dts "dts")
  *            must be set to correct values in the stream's timebase (unless the
@@ -2717,7 +2680,7 @@ int av_write_uncoded_frame_query(AVFormatContext *s, int stream_index);
  * May only be called after a successful call to avformat_write_header.
  *
  * @param s media file handle
- * @return 0 if OK, AVERROR_xxx on error
+ * @return >=0 if OK, AVERROR_xxx on error
  */
 int av_write_trailer(AVFormatContext *s);
 

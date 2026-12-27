@@ -259,17 +259,47 @@ Evaluating 'root(sin(ld(0))+6+sin(ld(0)/12)-log(ld(0)), 100)'
 Evaluating '7000000B*random(0)'
 '7000000B*random(0)' -> 12864914.486611
 
+Evaluating '-taylor(1, 1)'
+'-taylor(1, 1)' -> -2.718282
+
+Evaluating '100-root(ld(0)-3, 10)'
+'100-root(ld(0)-3, 10)' -> 97.000000
+
+Evaluating 'st(0, 0); 100-while(lt(ld(0), 3), st(0, ld(0)+1)*2)'
+'st(0, 0); 100-while(lt(ld(0), 3), st(0, ld(0)+1)*2)' -> 94.000000
+
+Evaluating 'st(0, 42); st(1, random(0)); st(0, 42); ld(1)-random(0)'
+'st(0, 42); st(1, random(0)); st(0, 42); ld(1)-random(0)' -> 0.000000
+
+Evaluating 'st(0, 42); 100-randomi(0, 10, 20)'
+'st(0, 42); 100-randomi(0, 10, 20)' -> 84.799209
+
 Evaluating 'squish(2)'
 'squish(2)' -> 0.000335
 
+Evaluating '-squish(2)'
+'-squish(2)' -> -0.000335
+
 Evaluating 'gauss(0.1)'
 'gauss(0.1)' -> 0.396953
+
+Evaluating '-gauss(0.1)'
+'-gauss(0.1)' -> -0.396953
 
 Evaluating 'hypot(4,3)'
 'hypot(4,3)' -> 5.000000
 
 Evaluating 'gcd(30,55)*print(min(9,1))'
 'gcd(30,55)*print(min(9,1))' -> 5.000000
+
+Evaluating '-print(42)'
+'-print(42)' -> -42.000000
+
+Evaluating 'lerp(0, 100, 0.5)'
+'lerp(0, 100, 0.5)' -> 50.000000
+
+Evaluating '-lerp(0, 100, 0.5)'
+'-lerp(0, 100, 0.5)' -> -50.000000
 
 Evaluating 'bitor(42, 12)'
 'bitor(42, 12)' -> 46.000000

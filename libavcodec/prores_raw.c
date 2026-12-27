@@ -414,6 +414,11 @@ static int decode_frame(AVCodecContext *avctx,
     /* Flags */
     int flags = bytestream2_get_be16(&gb_hdr);
     int align = (flags >> 1) & 0x7;
+    if (align > 4) {
+        av_log(avctx, AV_LOG_ERROR,
+               "Invalid tile alignment %d (max 4)\n", align);
+        return AVERROR_INVALIDDATA;
+    }
 
     /* Quantization matrix */
     if (flags & 1)
@@ -477,6 +482,7 @@ static int decode_frame(AVCodecContext *avctx,
     if (avctx->hwaccel) {
         const FFHWAccel *hwaccel = ffhwaccel(avctx->hwaccel);
 
+        av_refstruct_unref(&s->hwaccel_picture_private);
         ret = ff_hwaccel_frame_priv_alloc(avctx, &s->hwaccel_picture_private);
         if (ret < 0)
             return ret;

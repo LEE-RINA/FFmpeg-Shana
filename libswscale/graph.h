@@ -42,29 +42,17 @@ typedef struct SwsGraph SwsGraph;
  * Output `h` lines of filtered data. `out` and `in` point to the
  * start of the image buffer for this pass.
  */
-typedef void (*SwsPassFunc)(const SwsFrame *out, const SwsFrame *in,
-                            int y, int h, const SwsPass *pass);
+typedef void (*sws_filter_run_t)(const SwsFrame *out, const SwsFrame *in,
+                                 int y, int h, const SwsPass *pass);
 
 /**
- * Function to run from the main thread before processing any lines.
- */
-typedef int (*SwsPassSetup)(const SwsFrame *out, const SwsFrame *in,
-                            const SwsPass *pass);
-
-/**
- * Represents an output buffer for a filter pass. During filter graph
- * construction, these merely hold the metadata. Allocation of the underlying
- * storage is deferred until after all filter passes are settled.
+ * Represents an allocated output buffer for a filter pass.
  */
 typedef struct SwsPassBuffer {
     SwsFrame frame;
 
     int width, height; /* dimensions of this buffer */
     AVFrame *avframe;  /* backing storage for `frame` */
-
-    /* Optional allocation hints for optimal performance */
-    int width_align;   /* Align width to multiple of this */
-    int width_pad;     /* Extra padding pixels */
 } SwsPassBuffer;
 
 /**
@@ -80,7 +68,7 @@ struct SwsPass {
      * the granularity dictated by `slice_h`. Individual slices sent to `run`
      * are always equal to (or smaller than, for the last slice) `slice_h`.
      */
-    SwsPassFunc run;
+    sws_filter_run_t run;
     enum AVPixelFormat format; /* new pixel format */
     int width, height; /* new output size */
     int slice_h;       /* filter granularity */
@@ -90,18 +78,17 @@ struct SwsPass {
      * Filter input. This pass's output will be resolved to form this pass's.
      * input. If NULL, the original input image is used.
      */
-    SwsPass *input;
+    const SwsPass *input;
 
     /**
-     * Filter output buffer. This struct is always allocated.
+     * Filter output buffer. Allocated on demand and freed automatically.
      */
     SwsPassBuffer *output; /* refstruct */
 
     /**
      * Called once from the main thread before running the filter. Optional.
-     * Returns 0 or a negative error code.
      */
-    SwsPassSetup setup;
+    void (*setup)(const SwsFrame *out, const SwsFrame *in, const SwsPass *pass);
 
     /**
      * Optional private state and associated free() function.
@@ -109,11 +96,6 @@ struct SwsPass {
     void (*free)(void *priv);
     void *priv;
 };
-
-/**
- * Align `width` to the optimal size for `pass`.
- */
-int ff_sws_pass_aligned_width(const SwsPass *pass, int width);
 
 /**
  * Filter graph, which represents a 'baked' pixel format conversion.
@@ -162,8 +144,7 @@ int ff_sws_graph_create(SwsContext *ctx, const SwsFormat *dst, const SwsFormat *
 
 
 /**
- * Allocate and add a new pass to the filter graph. Takes over ownership of
- * `priv`, even on failure.
+ * Allocate and add a new pass to the filter graph.
  *
  * @param graph  Filter graph to add the pass to.
  * @param fmt    Pixel format of the output image.
@@ -171,23 +152,15 @@ int ff_sws_graph_create(SwsContext *ctx, const SwsFormat *dst, const SwsFormat *
  * @param h      Height of the output image.
  * @param input  Previous pass to read from, or NULL for the input image.
  * @param align  Minimum slice alignment for this pass, or 0 for no threading.
- * @param run    Filter function to run.
- * @param setup  Optional setup function to run from the main thread.
  * @param priv   Private state for the filter run function.
- * @param free   Function to free the private state.
+ * @param run    Filter function to run.
  * @param out_pass The newly added pass will be written here on success.
  * @return 0 or a negative error code
  */
 int ff_sws_graph_add_pass(SwsGraph *graph, enum AVPixelFormat fmt,
                           int width, int height, SwsPass *input,
-                          int align, SwsPassFunc run, SwsPassSetup setup,
-                          void *priv, void (*free)(void *priv),
+                          int align, void *priv, sws_filter_run_t run,
                           SwsPass **out_pass);
-
-/**
- * Remove all passes added since the given index.
- */
-void ff_sws_graph_rollback(SwsGraph *graph, int since_idx);
 
 /**
  * Uninitialize any state associate with this filter graph and free it.
@@ -212,6 +185,6 @@ int ff_sws_graph_reinit(SwsContext *ctx, const SwsFormat *dst, const SwsFormat *
  * Dispatch the filter graph on a single field of the given frames. Internally
  * threaded.
  */
-int ff_sws_graph_run(SwsGraph *graph, const AVFrame *dst, const AVFrame *src);
+void ff_sws_graph_run(SwsGraph *graph, const AVFrame *dst, const AVFrame *src);
 
 #endif /* SWSCALE_GRAPH_H */

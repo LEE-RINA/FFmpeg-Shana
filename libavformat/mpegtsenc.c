@@ -170,7 +170,7 @@ static void mpegts_write_section(MpegTSSection *s, uint8_t *buf, int len)
             b |= 0x40;
         *q++  = b;
         *q++  = s->pid;
-        s->cc = (s->cc + 1) & 0xf;
+        s->cc = s->cc + 1 & 0xf;
         *q++  = 0x10 | s->cc;
         if (s->discontinuity) {
             q[-1] |= 0x20;
@@ -1583,7 +1583,7 @@ static void mpegts_write_pes(AVFormatContext *s, AVStream *st,
             val |= 0x40;
         *q++      = val;
         *q++      = ts_st->pid;
-        ts_st->cc = (ts_st->cc + 1) & 0xf;
+        ts_st->cc = ts_st->cc + 1 & 0xf;
         *q++      = 0x10 | ts_st->cc; // payload indicator + CC
         if (ts_st->discontinuity) {
             set_af_flag(buf, 0x80);
@@ -1852,12 +1852,17 @@ static uint8_t *h26x_prefix_aud(const uint8_t *aud, const int aud_size,
     const uint8_t *extra_data, const int extra_size, AVPacket *pkt, int *size)
 {
     const int sz = 4;       //start code size
-    uint8_t *data = av_malloc(pkt->size + sz + aud_size + extra_size);
+    uint8_t *data;
+
+    if (pkt->size > INT_MAX - sz - aud_size - extra_size)
+        return NULL;
+    data = av_malloc(pkt->size + sz + aud_size + extra_size);
     if (!data)
         return NULL;
     AV_WB32(data, 0x00000001);
     memcpy(data + sz, aud, aud_size);
-    memcpy(data + sz + aud_size, extra_data, extra_size);
+    if (extra_size)
+        memcpy(data + sz + aud_size, extra_data, extra_size);
     memcpy(data + sz + aud_size + extra_size, pkt->data, pkt->size);
     *size = pkt->size + sz + aud_size + extra_size;
     return data;
@@ -1878,13 +1883,15 @@ static int mpegts_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     const int64_t max_audio_delay = av_rescale(s->max_delay, 90000, AV_TIME_BASE) / 2;
     int64_t dts = pkt->dts, pts = pkt->pts;
     int opus_samples = 0;
+    size_t side_data_size;
+    uint8_t *side_data = NULL;
     int stream_id = -1;
 
-    uint8_t *stream_id_p = av_packet_get_side_data(pkt,
-                                                   AV_PKT_DATA_MPEGTS_STREAM_ID,
-                                                   NULL);
-    if (stream_id_p)
-        stream_id = stream_id_p[0];
+    side_data = av_packet_get_side_data(pkt,
+                                        AV_PKT_DATA_MPEGTS_STREAM_ID,
+                                        &side_data_size);
+    if (side_data)
+        stream_id = side_data[0];
 
     if (!ts->first_dts_checked && dts != AV_NOPTS_VALUE) {
         ts->first_pcr += dts * SYSTEM_CLOCK_FREQUENCY_DIVISOR;
@@ -1955,7 +1962,11 @@ static int mpegts_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
             /* Move the AUD up to the beginning of the frame, where the H.264
              * spec requires it to appear. Emit the extradata after it. */
             PutByteContext pb;
-            const int new_pkt_size = pkt->size + 1 + extradd;
+            int new_pkt_size;
+
+            if (pkt->size > INT_MAX - 1 - extradd)
+                return AVERROR(ENOMEM);
+            new_pkt_size = pkt->size + 1 + extradd;
             data = av_malloc(new_pkt_size);
             if (!data)
                 return AVERROR(ENOMEM);
@@ -2092,6 +2103,8 @@ static int mpegts_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
                 trim_end = AV_RL32(side_data + 4) * 48000 / st->codecpar->sample_rate;
             }
 
+            if (pkt->size > INT_MAX - 7 - pkt->size / 255)
+                return AVERROR(ENOMEM);
             ctrl_header_size = pkt->size + 2 + pkt->size / 255 + 1;
             if (ts_st->opus_pending_trim_start)
               ctrl_header_size += 2;

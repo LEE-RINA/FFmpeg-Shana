@@ -41,18 +41,12 @@ typedef struct SwsOpExec {
     ptrdiff_t in_stride[4];
     ptrdiff_t out_stride[4];
 
-    /**
-     * Pointer bump, difference between stride and processed line size.
-     *
-     * Assumes that each read kernel increments pointers by the processed
-     * block size, except when using horizontal filtering, in which case
-     * this is always equal to the input stride.
-     */
+    /* Pointer bump, difference between stride and processed line size */
     ptrdiff_t in_bump[4];
     ptrdiff_t out_bump[4];
 
     /* Extra metadata, may or may not be useful */
-    int32_t width, height;      /* Overall output image dimensions */
+    int32_t width, height;      /* Overall image dimensions */
     int32_t slice_y, slice_h;   /* Start and height of current slice */
     int32_t block_size_in;      /* Size of a block of pixels in bytes */
     int32_t block_size_out;
@@ -61,23 +55,9 @@ typedef struct SwsOpExec {
     uint8_t in_sub_y[4], out_sub_y[4];
     uint8_t in_sub_x[4], out_sub_x[4];
 
-    /**
-     * Line bump; determines how many additional lines to advance (after
-     * incrementing normally to the next line), for each filtered output line.
-     *
-     * Indexed by the line's true y coordinate. If NULL, then the bumps are
-     * effectively all zero. Note that these bumps still need to be
-     * multiplied by the corresponding line stride.
-     */
-    int32_t *in_bump_y;
-
-    /**
-     * Pixel offset map; for horizontal scaling, in bytes. Indexed by the x
-     * coordinate of the output pixel. This is always aligned up to a multiple
-     * of the block size, so implementations may safely over-read up to the
-     * next block boundary.
-     */
-    int32_t *in_offset_x;
+    /* Pointers back to the original SwsFrame */
+    const SwsFrame *in_frame;
+    const SwsFrame *out_frame;
 } SwsOpExec;
 
 static_assert(sizeof(SwsOpExec) == 24 * sizeof(void *) +
@@ -98,33 +78,17 @@ typedef void (*SwsOpFunc)(const SwsOpExec *exec, const void *priv,
     void NAME(const SwsOpExec *, const void *, int, int, int, int)
 
 typedef struct SwsCompiledOp {
-    /* Function to execute */
-    union {
-        SwsOpFunc func;
-        SwsPassFunc func_opaque;
-    };
+    SwsOpFunc func;
 
-    /**
-     * If `opaque` is true, then `func_opaque`, `priv` and `free` are directly
-     * forwarded as `SwsPass.run`, `SwsPass.priv` and `SwsPass.free`
-     * respectively.
-     */
-    bool opaque;
-
-    /* Execution parameters for all functions */
     int slice_align; /* slice height alignment */
-    int cpu_flags;   /* active set of CPU flags (informative) */
-
-    /* Execution parameters for non-opaque functions only */
     int block_size;  /* number of pixels processed per iteration */
     int over_read;   /* implementation over-reads input by this many bytes */
     int over_write;  /* implementation over-writes output by this many bytes */
+    int cpu_flags;   /* active set of CPU flags (informative) */
 
     /* Arbitrary private data */
     void *priv;
     void (*free)(void *priv);
 } SwsCompiledOp;
-
-void ff_sws_compiled_op_unref(SwsCompiledOp *comp);
 
 #endif /* SWSCALE_OPS_DISPATCH_H */

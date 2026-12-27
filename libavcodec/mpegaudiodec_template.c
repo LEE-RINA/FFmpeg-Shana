@@ -284,6 +284,11 @@ static av_cold int decode_ctx_init(AVCodecContext *avctx, MPADecodeContext *s)
 {
     static AVOnce init_static_once = AV_ONCE_INIT;
 
+    if (avctx->codec_id == AV_CODEC_ID_AHX && avctx->sample_rate <= 0) {
+        av_log(avctx, AV_LOG_ERROR, "Sample rate must be set for AHX\n");
+        return AVERROR(EINVAL);
+    }
+
     s->avctx = avctx;
 
 #if USE_FLOATS
@@ -1474,7 +1479,9 @@ static int mp_decode_frame(MPADecodeContext *s, OUT_INT **samples,
     int i, nb_frames, ch, ret;
     OUT_INT *samples_ptr;
 
-    init_get_bits(&s->gb, buf + HEADER_SIZE, (buf_size - HEADER_SIZE) * 8);
+    ret = init_get_bits8(&s->gb, buf + HEADER_SIZE, buf_size - HEADER_SIZE);
+    if (ret < 0)
+        return ret;
     if (s->error_protection)
         s->crc = get_bits(&s->gb, 16);
 
@@ -1489,7 +1496,6 @@ static int mp_decode_frame(MPADecodeContext *s, OUT_INT **samples,
         break;
     case 3:
         s->avctx->frame_size = s->lsf ? 576 : 1152;
-        av_fallthrough;
     default:
         nb_frames = mp_decode_layer3(s);
 

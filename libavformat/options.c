@@ -26,7 +26,6 @@
 #include "libavcodec/avcodec.h"
 #include "libavcodec/codec_par.h"
 
-#include "libavutil/attributes.h"
 #include "libavutil/avassert.h"
 #include "libavutil/iamf.h"
 #include "libavutil/internal.h"
@@ -352,8 +351,6 @@ static const AVClass tile_grid_class = {
 
 #define OFFSET(x) offsetof(AVStreamGroupLCEVC, x)
 static const AVOption lcevc_options[] = {
-    { "lcevc_index", "Index of the LCEVC stream within the group", OFFSET(lcevc_index),
-        AV_OPT_TYPE_INT, { .i64 = 0 }, 0, INT_MAX, FLAGS },
     { "video_size", "size of video after LCEVC enhancement has been applied", OFFSET(width),
         AV_OPT_TYPE_IMAGE_SIZE, { .str = NULL }, 0, INT_MAX, FLAGS },
     { NULL },
@@ -396,7 +393,7 @@ static const AVClass *stream_group_child_iterate(void **opaque)
     switch(i) {
     case AV_STREAM_GROUP_PARAMS_NONE:
         i++;
-        av_fallthrough;
+    // fall-through
     case AV_STREAM_GROUP_PARAMS_IAMF_AUDIO_ELEMENT:
         ret = av_iamf_audio_element_get_class();
         break;
@@ -459,7 +456,6 @@ AVStreamGroup *avformat_stream_group_create(AVFormatContext *s,
 
     stg->av_class = &stream_group_class;
     av_opt_set_defaults(stg);
-    stg->type = type;
     switch (type) {
     case AV_STREAM_GROUP_PARAMS_IAMF_AUDIO_ELEMENT:
         stg->params.iamf_audio_element = av_iamf_audio_element_alloc();
@@ -488,6 +484,7 @@ AVStreamGroup *avformat_stream_group_create(AVFormatContext *s,
     default:
         goto fail;
     }
+    stg->type = type;
 
     if (options) {
         if (av_opt_set_dict2(stg, options, AV_OPT_SEARCH_CHILDREN))

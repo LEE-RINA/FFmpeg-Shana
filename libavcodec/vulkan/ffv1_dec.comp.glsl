@@ -35,12 +35,6 @@ layout (set = 1, binding = 2, scalar) writeonly buffer slice_status_buf {
 };
 layout (set = 1, binding = 4) uniform uimage2D dec[];
 
-#ifdef FLOAT
-layout(set = 1, binding = 6) readonly buffer fltmap_buf {
-    uint fltmap[][4][65536];
-};
-#endif
-
 #ifndef GOLOMB
 
 layout (set = 1, binding = 3, scalar) buffer slice_state_buf {
@@ -68,7 +62,7 @@ int get_isymbol(void)
     sym_e = e + 10;
     rc_dec[sym_e] = true;
 
-    if (c_bits > 10 && e == 11) {
+    if (bits > 10 && e == 11) {
         do {
             rc_state[10] = zero_one_state[rc_state[10] + 256];
             e++;
@@ -118,7 +112,7 @@ void decode_line_pcm(ivec2 sp, int w, int y, int p)
 }
 
 void decode_line(ivec2 sp, int w,
-                 int y, int p, int bits, uint state_off,
+                 int y, int p, uint state_off,
                  uint8_t quant_table_idx, int run_index)
 {
 #ifndef RGB
@@ -178,7 +172,7 @@ void golomb_init(void)
 }
 
 void decode_line(ivec2 sp, int w,
-                 int y, int p, int bits, uint state_off,
+                 int y, int p, uint state_off,
                  uint8_t quant_table_idx, inout int run_index)
 {
 #ifndef RGB
@@ -248,18 +242,18 @@ void decode_line(ivec2 sp, int w,
 #endif
 
 #ifdef RGB
-ivec4 transform_sample(ivec4 pix, ivec2 rct_coef, int offset)
+ivec4 transform_sample(ivec4 pix, ivec2 rct_coef)
 {
-    pix.b -= offset;
-    pix.r -= offset;
+    pix.b -= rct_offset;
+    pix.r -= rct_offset;
     pix.g -= (pix.b*rct_coef.g + pix.r*rct_coef.r) >> 2;
     pix.b += pix.g;
     pix.r += pix.g;
-    return pix;
+    return ivec4(pix[fmt_lut[0]], pix[fmt_lut[1]],
+                 pix[fmt_lut[2]], pix[fmt_lut[3]]);
 }
 
-void writeout_rgb(uint slice_idx, in SliceContext sc, ivec2 sp, int w, int y,
-                  bool apply_rct)
+void writeout_rgb(in SliceContext sc, ivec2 sp, int w, int y, bool apply_rct)
 {
     memoryBarrierImage();
     barrier();
@@ -276,38 +270,15 @@ void writeout_rgb(uint slice_idx, in SliceContext sc, ivec2 sp, int w, int y,
             pix.a = int(imageLoad(dec[3], lpos)[0]);
 
         if (apply_rct)
-#ifdef FLOAT
-            pix = transform_sample(pix, sc.slice_rct_coef, sc.remap_count[0]);
-#else
-            pix = transform_sample(pix, sc.slice_rct_coef, rct_offset);
-#endif
+            pix = transform_sample(pix, sc.slice_rct_coef);
+        else
+            pix = ivec4(pix[fmt_lut[0]], pix[fmt_lut[1]],
+                        pix[fmt_lut[2]], pix[fmt_lut[3]]);
 
-#ifdef FLOAT
-        pix = pix.gbra;
-        vec4 pd;
-        for (int i = 0; i < color_planes; i++) {
-            uint mask = (1u << ceil_log2(sc.remap_count[i])) - 1u;
-            uint v = fltmap[slice_idx][i][uint(pix[i]) & mask];
-            if (c_bits >= 32)
-                pd[i] = uintBitsToFloat(v);
-            else
-                pd[i] = float(uint16BitsToFloat16(uint16_t(v)));
-        }
-        pd = pd.brga;
-
-        pd = vec4(pd[fmt_lut[0]], pd[fmt_lut[1]],
-                  pd[fmt_lut[2]], pd[fmt_lut[3]]);
-#define CAST(x) vec4(x)
-#else
-#define CAST(x) ivec4(x)
-        ivec4 pd = ivec4(pix[fmt_lut[0]], pix[fmt_lut[1]],
-                         pix[fmt_lut[2]], pix[fmt_lut[3]]);
-#endif
-
-        imageStore(dst[0], pos, pd);
+        imageStore(dst[0], pos, pix);
         if (planar_rgb) {
             for (int i = 1; i < color_planes; i++)
-                imageStore(dst[i], pos, CAST(pd[i]));
+                imageStore(dst[i], pos, ivec4(pix[i]));
         }
     }
 }
@@ -317,7 +288,6 @@ void decode_slice(in SliceContext sc, uint slice_idx)
 {
     int w = sc.slice_dim.x;
     ivec2 sp = sc.slice_pos;
-    u16vec4 bits = get_slice_bits(sc);
 
 #ifdef RGB
     sp.y = int(gl_WorkGroupID.y)*rgb_linecache;
@@ -331,7 +301,7 @@ void decode_slice(in SliceContext sc, uint slice_idx)
             for (int p = 0; p < color_planes; p++)
                 decode_line_pcm(sp, w, y, p);
 
-            writeout_rgb(slice_idx, sc, sp, w, y, false);
+            writeout_rgb(sc, sp, w, y, false);
         }
 #else
         for (int p = 0; p < planes; p++) {
@@ -360,10 +330,10 @@ void decode_slice(in SliceContext sc, uint slice_idx)
     int run_index = 0;
     for (int y = 0; y < sc.slice_dim.y; y++) {
         for (int p = 0; p < color_planes; p++)
-            decode_line(sp, w, y, p, bits[p],
+            decode_line(sp, w, y, p,
                         slice_state_off[p], quant_table_idx[p], run_index);
 
-        writeout_rgb(slice_idx, sc, sp, w, y, true);
+        writeout_rgb(sc, sp, w, y, true);
     }
 #else
     for (int p = 0; p < planes; p++) {
@@ -373,7 +343,7 @@ void decode_slice(in SliceContext sc, uint slice_idx)
 
         int run_index = 0;
         for (int y = 0; y < h; y++)
-            decode_line(sp, w, y, p, bits[p],
+            decode_line(sp, w, y, p,
                         slice_state_off[p], quant_table_idx[p], run_index);
     }
 #endif

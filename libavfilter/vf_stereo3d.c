@@ -396,6 +396,10 @@ static int config_output(AVFilterLink *outlink)
             av_log(ctx, AV_LOG_ERROR, "height must be even\n");
             return AVERROR_INVALIDDATA;
         }
+        if (AV_CEIL_RSHIFT(inlink->h, desc->log2_chroma_h) & 1) {
+            av_log(ctx, AV_LOG_ERROR, "chroma height must be even\n");
+            return AVERROR_INVALIDDATA;
+        }
         break;
     }
 
@@ -414,28 +418,24 @@ static int config_output(AVFilterLink *outlink)
     switch (s->in.format) {
     case SIDE_BY_SIDE_2_LR:
         s->aspect.num  *= 2;
-        av_fallthrough;
     case SIDE_BY_SIDE_LR:
         s->width        = inlink->w / 2;
         s->in.off_right = s->width;
         break;
     case SIDE_BY_SIDE_2_RL:
         s->aspect.num  *= 2;
-        av_fallthrough;
     case SIDE_BY_SIDE_RL:
         s->width        = inlink->w / 2;
         s->in.off_left  = s->width;
         break;
     case ABOVE_BELOW_2_LR:
         s->aspect.den  *= 2;
-        av_fallthrough;
     case ABOVE_BELOW_LR:
         s->in.row_right =
         s->height       = inlink->h / 2;
         break;
     case ABOVE_BELOW_2_RL:
         s->aspect.den  *= 2;
-        av_fallthrough;
     case ABOVE_BELOW_RL:
         s->in.row_left  =
         s->height       = inlink->h / 2;
@@ -500,21 +500,18 @@ static int config_output(AVFilterLink *outlink)
     }
     case SIDE_BY_SIDE_2_LR:
         s->aspect.den   *= 2;
-        av_fallthrough;
     case SIDE_BY_SIDE_LR:
         s->out.width     = s->width * 2;
         s->out.off_right = s->width;
         break;
     case SIDE_BY_SIDE_2_RL:
         s->aspect.den   *= 2;
-        av_fallthrough;
     case SIDE_BY_SIDE_RL:
         s->out.width     = s->width * 2;
         s->out.off_left  = s->width;
         break;
     case ABOVE_BELOW_2_LR:
         s->aspect.num   *= 2;
-        av_fallthrough;
     case ABOVE_BELOW_LR:
         s->out.height    = s->height * 2;
         s->out.row_right = s->height;
@@ -531,7 +528,6 @@ static int config_output(AVFilterLink *outlink)
         break;
     case ABOVE_BELOW_2_RL:
         s->aspect.num   *= 2;
-        av_fallthrough;
     case ABOVE_BELOW_RL:
         s->out.height    = s->height * 2;
         s->out.row_left  = s->height;
@@ -623,8 +619,8 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
     AVFrame *iright = td->iright;
     AVFrame *out = td->out;
     int height = s->out.height;
-    int start = (height *  jobnr   ) / nb_jobs;
-    int end   = (height * (jobnr+1)) / nb_jobs;
+    int start = ff_slice_pos(height, jobnr, nb_jobs);
+    int end   = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const int **ana_matrix = s->ana_matrix;
 
     s->dsp.anaglyph(out->data[0] + out->linesize[0] * start,
@@ -813,7 +809,6 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *inpicref)
                 oleft->linesize[i]  *= 2;
                 oright->linesize[i] *= 2;
             }
-            av_fallthrough;
         case ABOVE_BELOW_LR:
         case ABOVE_BELOW_RL:
         case ABOVE_BELOW_2_LR:
@@ -845,7 +840,6 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *inpicref)
             for (j = h; j < h + b; j++)
                 memset(oleft->data[i] + j * s->linesize[i], 0, s->linesize[i]);
         }
-        av_fallthrough;
     case SIDE_BY_SIDE_LR:
     case SIDE_BY_SIDE_RL:
     case SIDE_BY_SIDE_2_LR:
@@ -882,7 +876,6 @@ copy:
         break;
     case MONO_L:
         iright = ileft;
-        av_fallthrough;
     case MONO_R:
         switch (s->in.format) {
         case INTERLEAVE_ROWS_LR:
@@ -890,7 +883,6 @@ copy:
             for (i = 0; i < s->nb_planes; i++) {
                 out->linesize[i] *= 2;
             }
-            av_fallthrough;
         case ABOVE_BELOW_LR:
         case ABOVE_BELOW_RL:
         case ABOVE_BELOW_2_LR:
@@ -969,8 +961,9 @@ copy:
                 const int d1 = (s->in.format == INTERLEAVE_COLS_LR || s->in.format == INTERLEAVE_COLS_RL) && (s->in.format & 1) != (s->out.format & 1);
                 const int d2 = (s->in.format == INTERLEAVE_COLS_LR || s->in.format == INTERLEAVE_COLS_RL) ? !d1 : 0;
                 const int m = 1 + (s->in.format == INTERLEAVE_COLS_LR || s->in.format == INTERLEAVE_COLS_RL);
-                uint8_t *left  = ileft->data[i]  + ileft->linesize[i]  * y + s->in_off_left[i]  + d1 * s->pixstep[i];
-                uint8_t *right = iright->data[i] + iright->linesize[i] * y + s->in_off_right[i] + d2 * s->pixstep[i];
+                const int in_y = y / s->in.row_step * s->in.row_step;
+                uint8_t *left  = ileft->data[i]  + ileft->linesize[i]  * in_y + s->in_off_left[i]  + d1 * s->pixstep[i];
+                uint8_t *right = iright->data[i] + iright->linesize[i] * in_y + s->in_off_right[i] + d2 * s->pixstep[i];
                 int p, b;
 
                 if (s->out.format == CHECKERBOARD_RL && s->in.format != INTERLEAVE_COLS_LR && s->in.format != INTERLEAVE_COLS_RL)

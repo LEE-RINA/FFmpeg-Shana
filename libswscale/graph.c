@@ -38,17 +38,6 @@
 #include "graph.h"
 #include "ops.h"
 
-int ff_sws_pass_aligned_width(const SwsPass *pass, int width)
-{
-    if (!pass)
-        return width;
-
-    size_t aligned_w = width;
-    aligned_w = FFALIGN(aligned_w, pass->output->width_align);
-    aligned_w += pass->output->width_pad;
-    return aligned_w <= INT_MAX ? aligned_w : width;
-}
-
 /* Allocates one buffer per plane */
 static int frame_alloc_planes(AVFrame *dst)
 {
@@ -58,7 +47,7 @@ static int frame_alloc_planes(AVFrame *dst)
         return ret;
 
     const int align = av_cpu_max_align();
-    const int aligned_w = FFALIGN(dst->width, align);
+    const int aligned_w = FFALIGN(dst->width + 1, align); /* add space for over-write */
     ret = av_image_fill_linesizes(dst->linesize, dst->format, aligned_w);
     if (ret < 0)
         return ret;
@@ -115,33 +104,19 @@ static void free_buffer(AVRefStructOpaque opaque, void *obj)
     av_frame_free(&buffer->avframe);
 }
 
-static void pass_free(SwsPass *pass)
-{
-    if (pass->free)
-        pass->free(pass->priv);
-    av_refstruct_unref(&pass->output);
-    av_free(pass);
-}
-
 int ff_sws_graph_add_pass(SwsGraph *graph, enum AVPixelFormat fmt,
                           int width, int height, SwsPass *input,
-                          int align, SwsPassFunc run, SwsPassSetup setup,
-                          void *priv, void (*free_cb)(void *priv),
+                          int align, void *priv, sws_filter_run_t run,
                           SwsPass **out_pass)
 {
     int ret;
     SwsPass *pass = av_mallocz(sizeof(*pass));
-    if (!pass) {
-        if (free_cb)
-            free_cb(priv);
+    if (!pass)
         return AVERROR(ENOMEM);
-    }
 
     pass->graph  = graph;
     pass->run    = run;
-    pass->setup  = setup;
     pass->priv   = priv;
-    pass->free   = free_cb;
     pass->format = fmt;
     pass->width  = width;
     pass->height = height;
@@ -151,6 +126,10 @@ int ff_sws_graph_add_pass(SwsGraph *graph, enum AVPixelFormat fmt,
         ret = AVERROR(ENOMEM);
         goto fail;
     }
+
+    ret = pass_alloc_output(input);
+    if (ret < 0)
+        goto fail;
 
     if (!align) {
         pass->slice_h = pass->height;
@@ -162,9 +141,8 @@ int ff_sws_graph_add_pass(SwsGraph *graph, enum AVPixelFormat fmt,
     }
 
     /* Align output buffer to include extra slice padding */
-    pass->output->height = pass->slice_h * pass->num_slices;
     pass->output->width  = pass->width;
-    pass->output->width_align = 1;
+    pass->output->height = pass->slice_h * pass->num_slices;
 
     ret = av_dynarray_add_nofree(&graph->passes, &graph->num_passes, pass);
     if (ret < 0)
@@ -174,7 +152,8 @@ int ff_sws_graph_add_pass(SwsGraph *graph, enum AVPixelFormat fmt,
     return 0;
 
 fail:
-    pass_free(pass);
+    av_refstruct_unref(&pass->output);
+    av_free(pass);
     return ret;
 }
 
@@ -199,17 +178,18 @@ static void run_copy(const SwsFrame *out, const SwsFrame *in, int y, int h,
         const int lines = h >> ff_fmt_vshift(in->format, i);
         av_assert1(in_data[i]);
 
+        if (i == 1 && av_pix_fmt_desc_get(in->format)->flags & AV_PIX_FMT_FLAG_PAL) {
+            if (!y && in->data[1] != out->data[1])
+                memcpy(out->data[1], in->data[1], AVPALETTE_SIZE);
+            break;
+        }
+
         if (in_data[i] == out_data[i]) {
             av_assert0(in->linesize[i] == out->linesize[i]);
-        } else if (in->linesize[i] == out->linesize[i]) {
-            memcpy(out_data[i], in_data[i], lines * out->linesize[i]);
         } else {
-            const int linesize = FFMIN(out->linesize[i], in->linesize[i]);
-            for (int j = 0; j < lines; j++) {
-                memcpy(out_data[i], in_data[i], linesize);
-                in_data[i]  += in->linesize[i];
-                out_data[i] += out->linesize[i];
-            }
+            ff_copyPlane(in_data[i], in->linesize[i], 0, lines,
+                         av_image_get_linesize(out->format, out->width, i),
+                         out_data[i], out->linesize[i]);
         }
     }
 }
@@ -265,8 +245,8 @@ static void free_legacy_swscale(void *priv)
     sws_free_context(&sws);
 }
 
-static int setup_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
-                                const SwsPass *pass)
+static void setup_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
+                                 const SwsPass *pass)
 {
     SwsContext *sws = pass->priv;
     SwsInternal *c = sws_internal(sws);
@@ -277,8 +257,6 @@ static int setup_legacy_swscale(const SwsFrame *out, const SwsFrame *in,
 
     if (usePal(sws->src_format))
         ff_update_palette(c, (const uint32_t *) in->data[1]);
-
-    return 0;
 }
 
 static inline SwsContext *slice_ctx(const SwsPass *pass, int y)
@@ -417,7 +395,7 @@ static int init_legacy_subpass(SwsGraph *graph, SwsContext *sws,
 
     if (c->src0Alpha && !c->dst0Alpha && isALPHA(sws->dst_format)) {
         ret = ff_sws_graph_add_pass(graph, AV_PIX_FMT_RGBA, src_w, src_h, input,
-                                    1, run_rgb0, NULL, c, NULL, &input);
+                                    1, c, run_rgb0, &input);
         if (ret < 0) {
             sws_free_context(&sws);
             return ret;
@@ -426,18 +404,22 @@ static int init_legacy_subpass(SwsGraph *graph, SwsContext *sws,
 
     if (c->srcXYZ && !(c->dstXYZ && unscaled)) {
         ret = ff_sws_graph_add_pass(graph, AV_PIX_FMT_RGB48, src_w, src_h, input,
-                                    1, run_xyz2rgb, NULL, c, NULL, &input);
+                                    1, c, run_xyz2rgb, &input);
         if (ret < 0) {
             sws_free_context(&sws);
             return ret;
         }
     }
 
-    ret = ff_sws_graph_add_pass(graph, sws->dst_format, dst_w, dst_h, input, align,
+    ret = ff_sws_graph_add_pass(graph, sws->dst_format, dst_w, dst_h, input, align, sws,
                                 c->convert_unscaled ? run_legacy_unscaled : run_legacy_swscale,
-                                setup_legacy_swscale, sws, free_legacy_swscale, &pass);
-    if (ret < 0)
+                                &pass);
+    if (ret < 0) {
+        sws_free_context(&sws);
         return ret;
+    }
+    pass->setup = setup_legacy_swscale;
+    pass->free = free_legacy_swscale;
 
     /**
      * For slice threading, we need to create sub contexts, similar to how
@@ -484,7 +466,7 @@ static int init_legacy_subpass(SwsGraph *graph, SwsContext *sws,
 
     if (c->dstXYZ && !(c->srcXYZ && unscaled)) {
         ret = ff_sws_graph_add_pass(graph, AV_PIX_FMT_RGB48, dst_w, dst_h, pass,
-                                    1, run_rgb2xyz, NULL, c, NULL, &pass);
+                                    1, c, run_rgb2xyz, &pass);
         if (ret < 0)
             return ret;
     }
@@ -510,8 +492,6 @@ static int add_legacy_sws_pass(SwsGraph *graph, const SwsFormat *src,
     sws->dither      = ctx->dither;
     sws->alpha_blend = ctx->alpha_blend;
     sws->gamma_flag  = ctx->gamma_flag;
-    sws->scaler      = ctx->scaler;
-    sws->scaler_sub  = ctx->scaler_sub;
 
     sws->src_w       = src->width;
     sws->src_h       = src->height;
@@ -534,8 +514,8 @@ static int add_legacy_sws_pass(SwsGraph *graph, const SwsFormat *src,
     legacy_chr_pos(graph, &sws->dst_h_chr_pos, ctx->dst_h_chr_pos, &warned);
     legacy_chr_pos(graph, &sws->dst_v_chr_pos, ctx->dst_v_chr_pos, &warned);
 
-    for (int i = 0; i < SWS_NUM_SCALER_PARAMS; i++)
-        sws->scaler_params[i] = ctx->scaler_params[i];
+    sws->scaler_params[0] = ctx->scaler_params[0];
+    sws->scaler_params[1] = ctx->scaler_params[1];
 
     ret = sws_init_context(sws, NULL, NULL);
     if (ret < 0) {
@@ -565,75 +545,11 @@ static int add_legacy_sws_pass(SwsGraph *graph, const SwsFormat *src,
     return init_legacy_subpass(graph, sws, input, output);
 }
 
-/*********************************
- * Format conversion and scaling *
- *********************************/
+/*********************
+ * Format conversion *
+ *********************/
 
 #if CONFIG_UNSTABLE
-static SwsScaler get_scaler_fallback(SwsContext *ctx)
-{
-    if (ctx->scaler != SWS_SCALE_AUTO)
-        return ctx->scaler;
-
-    /* Backwards compatibility with legacy flags API */
-    if (ctx->flags & SWS_BILINEAR) {
-        return SWS_SCALE_BILINEAR;
-    } else if (ctx->flags & (SWS_BICUBIC | SWS_BICUBLIN)) {
-        return SWS_SCALE_BICUBIC;
-    } else if (ctx->flags & SWS_POINT) {
-        return SWS_SCALE_POINT;
-    } else if (ctx->flags & SWS_AREA) {
-        return SWS_SCALE_AREA;
-    } else if (ctx->flags & SWS_GAUSS) {
-        return SWS_SCALE_GAUSSIAN;
-    } else if (ctx->flags & SWS_SINC) {
-        return SWS_SCALE_SINC;
-    } else if (ctx->flags & SWS_LANCZOS) {
-        return SWS_SCALE_LANCZOS;
-    } else if (ctx->flags & SWS_SPLINE) {
-        return SWS_SCALE_SPLINE;
-    } else {
-        return SWS_SCALE_AUTO;
-    }
-}
-
-static int add_filter(SwsContext *ctx, SwsPixelType type, SwsOpList *ops,
-                      SwsOpType filter, int src_size, int dst_size)
-{
-    if (src_size == dst_size)
-        return 0; /* no-op */
-
-    SwsFilterParams params = {
-        .scaler   = get_scaler_fallback(ctx),
-        .src_size = src_size,
-        .dst_size = dst_size,
-    };
-
-    for (int i = 0; i < SWS_NUM_SCALER_PARAMS; i++)
-        params.scaler_params[i] = ctx->scaler_params[i];
-
-    SwsFilterWeights *kernel;
-    int ret = ff_sws_filter_generate(ctx, &params, &kernel);
-    if (ret == AVERROR(ENOTSUP)) {
-        /* Filter size exceeds limit; cascade with geometric mean size */
-        int mean = sqrt((int64_t) src_size * dst_size);
-        if (mean == src_size || mean == dst_size)
-            return AVERROR_BUG; /* sanity, prevent infinite loop */
-        ret = add_filter(ctx, type, ops, filter, src_size, mean);
-        if (ret < 0)
-            return ret;
-        return add_filter(ctx, type, ops, filter, mean, dst_size);
-    } else if (ret < 0) {
-        return ret;
-    }
-
-    return ff_sws_op_list_append(ops, &(SwsOp) {
-        .type = type,
-        .op   = filter,
-        .filter.kernel = kernel,
-    });
-}
-
 static int add_convert_pass(SwsGraph *graph, const SwsFormat *src,
                             const SwsFormat *dst, SwsPass *input,
                             SwsPass **output)
@@ -646,6 +562,12 @@ static int add_convert_pass(SwsGraph *graph, const SwsFormat *src,
 
     /* Mark the entire new ops infrastructure as experimental for now */
     if (!(ctx->flags & SWS_UNSTABLE))
+        goto fail;
+
+    /* The new format conversion layer cannot scale for now */
+    if (src->width != dst->width || src->height != dst->height ||
+        src->desc->log2_chroma_h || src->desc->log2_chroma_w ||
+        dst->desc->log2_chroma_h || dst->desc->log2_chroma_w)
         goto fail;
 
     /* The new code does not yet support alpha blending */
@@ -665,19 +587,6 @@ static int add_convert_pass(SwsGraph *graph, const SwsFormat *src,
     ret = ff_sws_decode_colors(ctx, type, ops, src, &graph->incomplete);
     if (ret < 0)
         goto fail;
-
-    /**
-     * Always perform horizontal scaling first, since it's much more likely to
-     * benefit from small integer optimizations; we should maybe flip the order
-     * here if we're downscaling the vertical resolution by a lot, though.
-     */
-    ret = add_filter(ctx, type, ops, SWS_OP_FILTER_H, src->width, dst->width);
-    if (ret < 0)
-        goto fail;
-    ret = add_filter(ctx, type, ops, SWS_OP_FILTER_V, src->height, dst->height);
-    if (ret < 0)
-        goto fail;
-
     ret = ff_sws_encode_colors(ctx, type, ops, src, dst, &graph->incomplete);
     if (ret < 0)
         goto fail;
@@ -690,8 +599,11 @@ static int add_convert_pass(SwsGraph *graph, const SwsFormat *src,
 
     av_log(ctx, AV_LOG_DEBUG, "Unoptimized operation list:\n");
     ff_sws_op_list_print(ctx, AV_LOG_DEBUG, AV_LOG_TRACE, ops);
+    av_log(ctx, AV_LOG_DEBUG, "Optimized operation list:\n");
+    ff_sws_op_list_optimize(ops);
+    ff_sws_op_list_print(ctx, AV_LOG_VERBOSE, AV_LOG_TRACE, ops);
 
-    ret = ff_sws_compile_pass(graph, &ops, SWS_OP_FLAG_OPTIMIZE, input, output);
+    ret = ff_sws_compile_pass(graph, ops, 0, dst, input, output);
     if (ret < 0)
         goto fail;
 
@@ -719,13 +631,12 @@ static void free_lut3d(void *priv)
     ff_sws_lut3d_free(&lut);
 }
 
-static int setup_lut3d(const SwsFrame *out, const SwsFrame *in, const SwsPass *pass)
+static void setup_lut3d(const SwsFrame *out, const SwsFrame *in, const SwsPass *pass)
 {
     SwsLut3D *lut = pass->priv;
 
     /* Update dynamic frame metadata from the original source frame */
     ff_sws_lut3d_update(lut, &pass->graph->src.color);
-    return 0;
 }
 
 static void run_lut3d(const SwsFrame *out, const SwsFrame *in, int y, int h,
@@ -746,6 +657,7 @@ static int adapt_colors(SwsGraph *graph, SwsFormat src, SwsFormat dst,
     enum AVPixelFormat fmt_in, fmt_out;
     SwsColorMap map = {0};
     SwsLut3D *lut;
+    SwsPass *pass;
     int ret;
 
     /**
@@ -783,10 +695,8 @@ static int adapt_colors(SwsGraph *graph, SwsFormat src, SwsFormat dst,
         SwsFormat tmp = src;
         tmp.format = fmt_in;
         ret = add_convert_pass(graph, &src, &tmp, input, &input);
-        if (ret < 0) {
-            ff_sws_lut3d_free(&lut);
+        if (ret < 0)
             return ret;
-        }
     }
 
     ret = ff_sws_lut3d_generate(lut, fmt_in, fmt_out, &map);
@@ -795,9 +705,17 @@ static int adapt_colors(SwsGraph *graph, SwsFormat src, SwsFormat dst,
         return ret;
     }
 
-    return ff_sws_graph_add_pass(graph, fmt_out, src.width, src.height,
-                                 input, 1, run_lut3d, setup_lut3d, lut,
-                                 free_lut3d, output);
+    ret = ff_sws_graph_add_pass(graph, fmt_out, src.width, src.height,
+                                input, 1, lut, run_lut3d, &pass);
+    if (ret < 0) {
+        ff_sws_lut3d_free(&lut);
+        return ret;
+    }
+    pass->setup = setup_lut3d;
+    pass->free = free_lut3d;
+
+    *output = pass;
+    return 0;
 }
 
 /***************************************
@@ -823,15 +741,22 @@ static int init_passes(SwsGraph *graph)
             return ret;
     }
 
-    if (pass)
-        return 0;
+    if (!pass) {
+        /* Plane passthrough is not implemented for hardware frames */
+        if (src.hw_format != AV_PIX_FMT_NONE || dst.hw_format != AV_PIX_FMT_NONE)
+            return AVERROR(ENOTSUP);
 
-    /* No passes were added, so no operations were necessary */
-    graph->noop = 1;
+        /* No passes were added, so no operations were necessary */
+        graph->noop = 1;
 
-    /* Add threaded memcpy pass */
-    return ff_sws_graph_add_pass(graph, dst.format, dst.width, dst.height,
-                                 pass, 1, run_copy, NULL, NULL, NULL, &pass);
+        /* Add threaded memcpy pass */
+        ret = ff_sws_graph_add_pass(graph, dst.format, dst.width, dst.height,
+                                    pass, 1, NULL, run_copy, &pass);
+        if (ret < 0)
+            return ret;
+    }
+
+    return 0;
 }
 
 static void sws_graph_worker(void *priv, int jobnr, int threadnr, int nb_jobs,
@@ -878,26 +803,12 @@ int ff_sws_graph_create(SwsContext *ctx, const SwsFormat *dst, const SwsFormat *
     if (ret < 0)
         goto error;
 
-    /* Resolve output buffers for all intermediate passes */
-    for (int i = 0; i < graph->num_passes; i++) {
-        ret = pass_alloc_output(graph->passes[i]->input);
-        if (ret < 0)
-            goto error;
-    }
-
     *out_graph = graph;
     return 0;
 
 error:
     ff_sws_graph_free(&graph);
     return ret;
-}
-
-void ff_sws_graph_rollback(SwsGraph *graph, int since_idx)
-{
-    for (int i = since_idx; i < graph->num_passes; i++)
-        pass_free(graph->passes[i]);
-    graph->num_passes = since_idx;
 }
 
 void ff_sws_graph_free(SwsGraph **pgraph)
@@ -908,8 +819,13 @@ void ff_sws_graph_free(SwsGraph **pgraph)
 
     avpriv_slicethread_free(&graph->slicethread);
 
-    for (int i = 0; i < graph->num_passes; i++)
-        pass_free(graph->passes[i]);
+    for (int i = 0; i < graph->num_passes; i++) {
+        SwsPass *pass = graph->passes[i];
+        if (pass->free)
+            pass->free(pass->priv);
+        av_refstruct_unref(&pass->output);
+        av_free(pass);
+    }
     av_free(graph->passes);
 
     av_free(graph);
@@ -929,8 +845,6 @@ static int opts_equal(const SwsContext *c1, const SwsContext *c2)
            c1->dst_h_chr_pos == c2->dst_h_chr_pos &&
            c1->dst_v_chr_pos == c2->dst_v_chr_pos &&
            c1->intent        == c2->intent        &&
-           c1->scaler        == c2->scaler        &&
-           c1->scaler_sub    == c2->scaler_sub    &&
            !memcmp(c1->scaler_params, c2->scaler_params, sizeof(c1->scaler_params));
 
 }
@@ -981,12 +895,12 @@ static void get_field(SwsGraph *graph, const AVFrame *avframe, SwsFrame *frame)
 
     /* Take only every second line */
     for (int i = 0; i < 4; i++)
-        frame->linesize[i] <<= 1;
+        frame->linesize[i] *= 2;
 
     frame->height = (frame->height + (graph->field == FIELD_TOP)) >> 1;
 }
 
-int ff_sws_graph_run(SwsGraph *graph, const AVFrame *dst, const AVFrame *src)
+void ff_sws_graph_run(SwsGraph *graph, const AVFrame *dst, const AVFrame *src)
 {
     av_assert0(dst->format == graph->dst.hw_format || dst->format == graph->dst.format);
     av_assert0(src->format == graph->src.hw_format || src->format == graph->src.format);
@@ -1000,18 +914,13 @@ int ff_sws_graph_run(SwsGraph *graph, const AVFrame *dst, const AVFrame *src)
         graph->exec.pass   = pass;
         graph->exec.input  = pass->input ? &pass->input->output->frame : &src_field;
         graph->exec.output = pass->output->avframe ? &pass->output->frame : &dst_field;
-        if (pass->setup) {
-            int ret = pass->setup(graph->exec.output, graph->exec.input, pass);
-            if (ret < 0)
-                return ret;
-        }
+        if (pass->setup)
+            pass->setup(graph->exec.output, graph->exec.input, pass);
 
-        if (pass->num_slices == 1) {
+        if (graph->num_threads == 1) {
             pass->run(graph->exec.output, graph->exec.input, 0, pass->height, pass);
         } else {
             avpriv_slicethread_execute(graph->slicethread, pass->num_slices, 0);
         }
     }
-
-    return 0;
 }
